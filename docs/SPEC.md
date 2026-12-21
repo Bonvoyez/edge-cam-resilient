@@ -54,7 +54,8 @@ docker compose down                # 정리
 
 | 파일 | 역할 |
 |---|---|
-| `src/main.cpp` | RTSP 접속·재접속, 디코딩, 탐지 호출, 초당 로그 |
+| `src/main.cpp` | RTSP 접속·재접속, 디코딩, 수신·추론 스레드, 초당 로그 |
+| `src/queue.hpp`, `tests/queue_test.cpp` | 가장 오래된 것을 버리는 큐와 테스트 (이미지 빌드 때 실행) |
 | `src/detector.{hpp,cpp}` | 전처리, ONNX 추론, 출력 해석, NMS |
 | `CMakeLists.txt` | 빌드 (`ORT_DIR` 기본값 `/opt/onnxruntime`) |
 | `docker/Dockerfile` | ORT·모델을 체크섬 고정으로 받고 빌드 |
@@ -64,8 +65,11 @@ docker compose down                # 정리
 ### 동작 [확정]
 
 - RTSP over TCP 수신. 5초 동안 읽기가 끝나지 않으면 중단하고, 1초 뒤 재접속합니다.
-- 디코딩한 **모든 프레임을 같은 스레드에서 동기 추론**합니다. ORT intra-op 스레드 2개.
-- 로그: `[edge] fps= frames= reconnects= infer_ms= persons= score=`
+- `PIPELINE=multi`(기본): 수신·디코딩과 추론을 다른 스레드에서 합니다. `single`: 한 스레드(비교 기준선). ORT intra-op 스레드 2개.
+- `QUEUE_SIZE`(기본 2): 가득 차면 가장 오래된 프레임을 버립니다. `INFER_DELAY_MS`(기본 0): 느린 추론을 흉내 냅니다.
+- 로그: `[edge] fps= frames= dropped= reconnects= infer_ms= lag_ms= persons= score=`
+  - `fps`와 `frames`는 **추론까지 마친** 프레임입니다.
+  - `lag_ms`는 영상 시각에 비해 밀린 정도의 구간 최댓값이며, 접속 중 가장 빨랐던 때를 0으로 봅니다. **수신부터 판단까지의 지연이 아닙니다.**
   - `infer_ms`는 전처리+추론+후처리의 구간 평균, `persons`는 구간 중 **한 프레임의 최대 인원**입니다.
 - 환경 변수: `RTSP_URL`(필수, 또는 첫 번째 인자), `MODEL_PATH`(기본 `/opt/models/yolox_nano.onnx`)
 
@@ -88,11 +92,12 @@ docker compose down                # 정리
 
 ### 알려진 문제
 
-- 추론이 프레임 간격(33ms)보다 느리면 지연이 계속 쌓입니다. (§6에서 해결)
-- `detect()`가 예외를 던지면 잡지 않아 프로세스가 죽습니다. 지금은 compose의 재시작에 맡깁니다.
+- `single`에서는 추론이 프레임 간격(33ms)보다 느리면 지연이 계속 쌓입니다. (의도한 기준선)
+- 시작·재접속 직후 몰려 들어오는 프레임 일부가 버려집니다.
+- `detect()`가 실패하면 종료 코드 1로 끝내고 compose의 재시작에 맡깁니다.
 - 시작 직후 `DESCRIBE failed: 404`가 한 번 나올 수 있습니다. 카메라가 송출하기 전에 접속해서이며 재시도로 해결됩니다.
 - 끊기거나 멈춘 동안에는 상태 로그가 나오지 않습니다.
-- 자동 테스트가 없습니다.
+- 자동 테스트는 큐에만 있습니다.
 
 ## 5. 목표 구조 [제안]
 
@@ -108,7 +113,7 @@ flowchart LR
 
 핵심 원칙: **이벤트는 먼저 디스크에 저장하고, 그 다음에 전송합니다.** 전송 실패나 프로세스 종료가 이벤트를 지우지 않습니다.
 
-## 6. 스레드와 프레임 드롭 [제안]
+## 6. 스레드와 프레임 드롭 [확정, 전송 스레드는 제안]
 
 - 수신·디코딩, 추론, 전송을 각각 한 스레드로 분리합니다.
 - 수신→추론 큐는 크기가 고정된 큐(시작값 1~2)이며, 가득 차면 **가장 오래된 프레임을 버립니다.** 버린 수를 셉니다.
@@ -170,7 +175,7 @@ CREATE TABLE events (
 |---|---|---|---|---|---|
 | T1 | 사람 영상으로 탐지 검증 | `src/detector.cpp` | 사람이 있는 프레임과 없는 프레임의 결과를 눈으로 대조 (박스를 그린 이미지 저장) | | 대기 (영상 필요) |
 | T2 | 이벤트 판단 + 단위 테스트 | `src/event.*`, `tests/` | 가짜 탐지 열로 enter/exit 테스트 통과 | | 대기 |
-| T3 | 스레드 분리 + 드롭 정책 | `src/main.cpp`, `src/queue.hpp` | single/multi 전환, 드롭 수 로그, 정상 종료 | | 대기 |
+| T3 | 스레드 분리 + 드롭 정책 | `src/main.cpp`, `src/queue.hpp` | single/multi 전환, 드롭 수 로그, 정상 종료 | Claude Code | PR 검토 대기 |
 | T4 | 지연 측정 p50/p95 | `src/`, `scripts/`, `results/` | 결과 2 CSV | | T3 이후 |
 | T5 | INT8 변환과 비교 | `tools/quantize/` | 결과 1 표 | | 대기 |
 | T6 | SQLite 저장 | `src/store.*` | 강제 종료 후 저장된 이벤트가 남음 | | T2 이후 |

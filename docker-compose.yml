@@ -12,6 +12,9 @@ services:
       dockerfile: docker/Dockerfile
     environment:
       RTSP_URL: rtsp://camera:8554/cam
+      PIPELINE: ${PIPELINE:-multi}
+      QUEUE_SIZE: ${QUEUE_SIZE:-2}
+      INFER_DELAY_MS: ${INFER_DELAY_MS:-0}
     depends_on:
       - camera
     cpus: 2

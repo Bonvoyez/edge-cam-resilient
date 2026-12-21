@@ -17,7 +17,9 @@ COPY --from=ort /opt/onnxruntime /opt/onnxruntime
 WORKDIR /src
 COPY CMakeLists.txt ./
 COPY src ./src
-RUN cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j
+COPY tests ./tests
+RUN cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j \
+    && ctest --test-dir build --output-on-failure
 
 FROM ubuntu:24.04
 RUN apt-get update && apt-get install -y --no-install-recommends \

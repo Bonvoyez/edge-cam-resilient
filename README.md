@@ -20,6 +20,7 @@ flowchart LR
 ```
 
 현재 구현된 것은 `가짜 카메라 → 수신 → 사람 탐지(FP32)`까지입니다.
+수신과 추론은 별도 스레드이며, 추론이 밀리면 오래된 프레임을 버립니다. `PIPELINE=single`로 단일 스레드와 비교할 수 있습니다.
 
 | 실제 장비 | 대체 방법 |
 |---|---|
@@ -40,7 +41,7 @@ docker compose up --build
 정상이라면 `edge` 로그에 1초마다 다음과 같은 줄이 나옵니다(값은 예시 형식).
 
 ```
-[edge] fps=<측정값> frames=<누적> reconnects=<횟수> infer_ms=<평균> persons=<최대 인원> score=<최고 점수>
+[edge] fps=<측정값> frames=<누적> dropped=<누적> reconnects=<횟수> infer_ms=<평균> lag_ms=<밀린 정도> persons=<최대 인원> score=<최고 점수>
 ```
 
 ## 남길 결과
@@ -58,8 +59,8 @@ docker compose up --build
 
 - [ ] 1~2주: RTSP 수신과 탐지가 되는 가장 단순한 버전
   - [x] RTSP 수신, FPS 출력
-  - [ ] YOLOX-Nano + ONNX Runtime C++ 사람 탐지
-- [ ] 3~5주: 스레드 분리, 큐, 프레임 드롭 정책
+  - [ ] YOLOX-Nano + ONNX Runtime C++ 사람 탐지 (실행됨, 탐지 검증 전)
+- [x] 3~5주: 스레드 분리, 큐, 프레임 드롭 정책
 - [ ] 6~7주: INT8 변환과 비교 실험
 - [ ] 8~9주: MQTT, 로컬 저장, 재전송, 자동 재시작
 - [ ] 10~11주: 장애 주입과 72시간 테스트
