@@ -1,15 +1,19 @@
-// 1주차 목표: RTSP에서 프레임을 받아 디코딩하고 초당 FPS를 출력한다.
+// RTSP에서 프레임을 받아 디코딩하고 사람을 탐지한 뒤 초당 상태를 출력한다.
 // 연결이 끊기거나 응답이 없으면 다시 접속한다.
+#include "detector.hpp"
+
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 }
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <memory>
 #include <thread>
 
@@ -19,6 +23,7 @@ using Clock = std::chrono::steady_clock;
 
 constexpr auto kIoTimeout = std::chrono::seconds(5);
 constexpr auto kReconnectDelay = std::chrono::seconds(1);
+constexpr int kInferThreads = 2;  // 컨테이너 CPU 제한과 맞춘다.
 
 std::atomic<bool> g_stop{false};
 void on_signal(int) { g_stop = true; }
@@ -51,21 +56,32 @@ struct Stats {
     long long total = 0;
     long long reconnects = 0;
     int window = 0;
+    double infer_ms = 0;  // 구간 합계
+    int persons = 0;      // 구간 중 한 프레임의 최대 인원
+    float best = 0;       // 구간 중 최고 점수
     Clock::time_point window_start = Clock::now();
 
     // 패킷을 읽을 때마다 호출한다. 끊기거나 멈춘 동안에는 출력하지 않는다.
     void report() {
         const std::chrono::duration<double> elapsed = Clock::now() - window_start;
         if (elapsed.count() < 1.0) return;
-        std::printf("[edge] fps=%.1f frames=%lld reconnects=%lld\n",
-                    window / elapsed.count(), total, reconnects);
+        std::printf("[edge] fps=%.1f frames=%lld reconnects=%lld infer_ms=%.1f persons=%d score=%.2f\n",
+                    window / elapsed.count(), total, reconnects,
+                    window ? infer_ms / window : 0.0, persons, best);
+        restart_window();
+    }
+
+    void restart_window() {
         window = 0;
+        infer_ms = 0;
+        persons = 0;
+        best = 0;
         window_start = Clock::now();
     }
 };
 
 // 한 번 접속해서 끊길 때까지 프레임을 읽는다.
-void run_session(const char* url, Stats& stats) {
+void run_session(const char* url, Detector& detector, Stats& stats) {
     Deadline deadline;
     deadline.reset();
 
@@ -94,8 +110,7 @@ void run_session(const char* url, Stats& stats) {
 
     std::printf("[edge] connected %dx%d\n", dec->width, dec->height);
     // 접속에 걸린 시간이 첫 FPS 값에 섞이지 않도록 구간을 새로 시작한다.
-    stats.window = 0;
-    stats.window_start = Clock::now();
+    stats.restart_window();
 
     while (!g_stop) {
         deadline.reset();
@@ -103,7 +118,12 @@ void run_session(const char* url, Stats& stats) {
 
         if (pkt->stream_index == video && avcodec_send_packet(dec.get(), pkt.get()) == 0) {
             while (avcodec_receive_frame(dec.get(), frame.get()) == 0) {
-                // TODO(1~2주): 여기서 사람 탐지(ONNX Runtime) 호출
+                const auto start = Clock::now();
+                const auto boxes = detector.detect(*frame);
+                stats.infer_ms +=
+                    std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+                stats.persons = std::max(stats.persons, static_cast<int>(boxes.size()));
+                if (!boxes.empty()) stats.best = std::max(stats.best, boxes.front().score);
                 ++stats.total;
                 ++stats.window;
                 av_frame_unref(frame.get());
@@ -127,10 +147,21 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    const char* model = std::getenv("MODEL_PATH");
+    if (!model) model = "/opt/models/yolox_nano.onnx";
+
+    std::unique_ptr<Detector> detector;
+    try {
+        detector = std::make_unique<Detector>(model, kInferThreads);
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "[edge] cannot load model: %s\n", e.what());
+        return 1;
+    }
+
     avformat_network_init();
     Stats stats;
     while (!g_stop) {
-        run_session(url, stats);
+        run_session(url, *detector, stats);
         if (g_stop) break;
         ++stats.reconnects;
         std::fprintf(stderr, "[edge] disconnected, retrying\n");
