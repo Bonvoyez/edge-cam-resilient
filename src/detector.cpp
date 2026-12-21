@@ -23,6 +23,14 @@ Ort::SessionOptions make_options(int threads) {
     return opts;
 }
 
+// An edge device should not send usage data anywhere, so telemetry is turned off
+// before any session is created.
+Ort::Env make_env() {
+    Ort::Env env(ORT_LOGGING_LEVEL_WARNING, "edge");
+    env.DisableTelemetryEvents();
+    return env;
+}
+
 float iou(const Box& a, const Box& b) {
     const float w = std::max(0.0f, std::min(a.x2, b.x2) - std::max(a.x1, b.x1));
     const float h = std::max(0.0f, std::min(a.y2, b.y2) - std::max(a.y1, b.y1));
@@ -46,7 +54,7 @@ std::vector<Box> nms(std::vector<Box> boxes) {
 }  // namespace
 
 Detector::Detector(const std::string& model_path, int threads)
-    : env_(ORT_LOGGING_LEVEL_WARNING, "edge"),
+    : env_(make_env()),
       session_(env_, model_path.c_str(), make_options(threads)),
       input_(3 * kSize * kSize) {
     const auto shape = session_.GetOutputTypeInfo(0).GetTensorTypeAndShapeInfo().GetShape();

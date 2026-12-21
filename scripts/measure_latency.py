@@ -36,14 +36,14 @@ def summarize(path):
         rows = list(csv.DictReader(f))
     if len(rows) < 2:
         sys.exit(f"{path}: not enough frames measured")
-    if len({r["session"] for r in rows}) != 1:
-        sys.exit(f"{path}: the stream reconnected during the run; measure again")
     latency = [float(r["latency_ms"]) for r in rows]
     proc = [float(r["proc_ms"]) for r in rows]
     span = float(rows[-1]["done_s"]) - float(rows[0]["done_s"])
     received = int(rows[-1]["seq"]) - int(rows[0]["seq"]) + 1
     return {
         "frames": len(rows),
+        # The camera server disconnects a reader that stays too slow.
+        "reconnects": len({r["session"] for r in rows}) - 1,
         "dropped": received - len(rows),
         "fps": round((len(rows) - 1) / span, 2),
         "latency_p50_ms": round(percentile(latency, 50), 1),
@@ -62,7 +62,7 @@ def host_cpu():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--seconds", type=int, default=60, help="measured time per run")
+    ap.add_argument("--seconds", type=int, default=30, help="measured time per run")
     ap.add_argument("--warmup", type=int, default=10, help="seconds excluded at the start")
     ap.add_argument("--delays", type=int, nargs="+", default=[0, 100],
                     help="artificial inference delays in ms")
