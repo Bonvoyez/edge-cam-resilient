@@ -53,7 +53,7 @@ struct Stats {
     int window = 0;
     Clock::time_point window_start = Clock::now();
 
-    // 프레임이 없어도 호출해서, 멈춘 상태가 fps=0으로 보이게 한다.
+    // 패킷을 읽을 때마다 호출한다. 끊기거나 멈춘 동안에는 출력하지 않는다.
     void report() {
         const std::chrono::duration<double> elapsed = Clock::now() - window_start;
         if (elapsed.count() < 1.0) return;
@@ -93,6 +93,9 @@ void run_session(const char* url, Stats& stats) {
     if (avcodec_open2(dec.get(), codec, nullptr) < 0) return;
 
     std::printf("[edge] connected %dx%d\n", dec->width, dec->height);
+    // 접속에 걸린 시간이 첫 FPS 값에 섞이지 않도록 구간을 새로 시작한다.
+    stats.window = 0;
+    stats.window_start = Clock::now();
 
     while (!g_stop) {
         deadline.reset();
@@ -132,7 +135,6 @@ int main(int argc, char** argv) {
         ++stats.reconnects;
         std::fprintf(stderr, "[edge] disconnected, retrying\n");
         std::this_thread::sleep_for(kReconnectDelay);
-        stats.window_start = Clock::now();
     }
     avformat_network_deinit();
     return 0;
