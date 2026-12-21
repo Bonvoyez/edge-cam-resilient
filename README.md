@@ -1,76 +1,76 @@
 # edge-cam-resilient
 
-가상 엣지 AI 카메라: **네트워크가 끊기고 자원이 부족해도 이벤트를 잃지 않는** C++ 영상 분석 시스템.
+A virtual edge AI camera: a C++ video analytics system that **does not lose events when the network drops and resources are scarce**.
 
-> **상태: 초안 (1~2주차).** RTSP 수신, FPS 출력, 재접속이 동작하고 YOLOX-Nano 추론이 실행됩니다.
-> 확인 범위: linux/arm64, 테스트 패턴 640x480 30fps, 카메라 컨테이너 중지·일시정지 후 자동 재접속.
-> 미확인: **사람이 실제로 탐지되는지**(테스트 패턴에는 사람이 없음), 실제 영상 파일 입력, amd64.
-> **실기기 미검증:** 모든 구성은 노트북 위의 가상환경입니다.
+> **Status: early draft.** RTSP reception, FPS reporting, reconnection and two-thread processing work, and YOLOX-Nano inference runs.
+> Checked on: linux/arm64, 640x480 30fps test pattern, automatic reconnection after stopping or pausing the camera container.
+> Not checked: **whether people are actually detected** (the test pattern has no people), real video file input, amd64.
+> **Not verified on real hardware:** everything runs in a virtual environment on a laptop.
 
-## 구조
+## Architecture
 
 ```mermaid
 flowchart LR
-    V[영상 파일] --> C[가짜 RTSP 카메라<br/>FFmpeg + MediaMTX]
+    V[Video file] --> C[Fake RTSP camera<br/>FFmpeg + MediaMTX]
     C -->|RTSP| R
-    subgraph E[C++ 엣지 프로그램 · Linux 컨테이너 2코어/512MB]
-        R[수신] --> D[INT8 사람 탐지] --> J[이벤트 판단] --> S[(SQLite)]
+    subgraph E[C++ edge program · Linux container, 2 CPUs / 512MB]
+        R[Receive] --> D[INT8 person detection] --> J[Event logic] --> S[(SQLite)]
     end
-    S -->|MQTT| M[Mosquitto] --> U[관제 화면]
+    S -->|MQTT| M[Mosquitto] --> U[Dashboard]
 ```
 
-현재 구현된 것은 `가짜 카메라 → 수신 → 사람 탐지(FP32)`까지입니다.
-수신과 추론은 별도 스레드이며, 추론이 밀리면 오래된 프레임을 버립니다. `PIPELINE=single`로 단일 스레드와 비교할 수 있습니다.
+Implemented so far: `fake camera → receive → person detection (FP32)`.
+Reception and inference run on separate threads, and old frames are dropped when inference falls behind. Set `PIPELINE=single` to compare with a single thread.
 
-| 실제 장비 | 대체 방법 |
+| Real equipment | Substitute |
 |---|---|
-| 카메라 | 영상 파일을 RTSP로 반복 송출 |
-| 저사양 보드 | Docker로 CPU 2코어, RAM 512MB 제한 |
-| 불안정한 현장망 | `tc netem`으로 지연, 패킷 손실, 단절 재현 |
-| 다른 CPU 아키텍처 | QEMU로 빌드와 동작 확인 |
+| Camera | A video file looped over RTSP |
+| Low-end board | Docker limited to 2 CPUs and 512MB RAM |
+| Unstable field network | Delay, packet loss and outages reproduced with `tc netem` |
+| Other CPU architecture | Build and behavior checked with QEMU |
 
-## 실행
+## Running
 
-Docker Desktop만 있으면 됩니다.
+Only Docker Desktop is required.
 
 ```bash
 docker compose up --build
 ```
 
-`media/sample.mp4`가 있으면 그 영상을 반복 송출하고, 없으면 테스트 패턴을 송출합니다.
-정상이라면 `edge` 로그에 1초마다 다음과 같은 줄이 나옵니다(값은 예시 형식).
+If `media/sample.mp4` exists it is looped; otherwise a test pattern is streamed.
+The `edge` log prints a line like this every second (format only):
 
 ```
-[edge] fps=<측정값> frames=<누적> dropped=<누적> reconnects=<횟수> infer_ms=<평균> lag_ms=<밀린 정도> persons=<최대 인원> score=<최고 점수>
+[edge] fps=<measured> frames=<total> dropped=<total> reconnects=<count> infer_ms=<mean> lag_ms=<backlog> persons=<max count> score=<best score>
 ```
 
-## 남길 결과
+## Target results
 
-잰 값만 채웁니다.
+Only measured values are filled in.
 
-| # | 항목 | 측정 내용 | 결과 |
+| # | Topic | What is measured | Result |
 |---|---|---|---|
-| 1 | 최적화 | FP32 vs INT8: 속도, 메모리, 정확도 | 미측정 |
-| 2 | 실시간성 | 단일 vs 멀티스레드 지연 p50/p95 | 미측정 |
-| 3 | 장애 복구 | 10분 단절·강제 종료 후 이벤트 유실·중복 건수 | 미측정 |
-| 4 | 안정성 | 72시간 구동 중 메모리 증가량, 재시작 횟수 | 미측정 |
+| 1 | Optimization | FP32 vs INT8: speed, memory, accuracy | Not measured |
+| 2 | Real-time behavior | Single vs multi-thread latency p50/p95 | Not measured |
+| 3 | Failure recovery | Lost and duplicated events after a 10-minute outage and forced kills | Not measured |
+| 4 | Stability | Memory growth and restart count over 72 hours | Not measured |
 
-## 계획 (12주)
+## Plan (12 weeks)
 
-- [ ] 1~2주: RTSP 수신과 탐지가 되는 가장 단순한 버전
-  - [x] RTSP 수신, FPS 출력
-  - [ ] YOLOX-Nano + ONNX Runtime C++ 사람 탐지 (실행됨, 탐지 검증 전)
-- [x] 3~5주: 스레드 분리, 큐, 프레임 드롭 정책
-- [ ] 6~7주: INT8 변환과 비교 실험
-- [ ] 8~9주: MQTT, 로컬 저장, 재전송, 자동 재시작
-- [ ] 10~11주: 장애 주입과 72시간 테스트
-- [ ] 12주: 문서, 아키텍처 그림, 데모 영상
+- [ ] Weeks 1–2: simplest version that receives RTSP and detects
+  - [x] RTSP reception, FPS output
+  - [ ] YOLOX-Nano + ONNX Runtime C++ person detection (runs, detection not yet verified)
+- [x] Weeks 3–5: thread separation, queue, frame drop policy
+- [ ] Weeks 6–7: INT8 conversion and comparison
+- [ ] Weeks 8–9: MQTT, local storage, retransmission, automatic restart
+- [ ] Weeks 10–11: fault injection and 72-hour test
+- [ ] Week 12: documentation, architecture diagram, demo video
 
-위 네 결과가 나오기 전에는 얼굴인식, LLM 챗봇, 앱을 넣지 않습니다. 모델 학습보다 시스템 안정성에 시간을 씁니다.
+No face recognition, LLM chatbot or app until the four results exist. Time goes into system stability rather than model training.
 
-## 측정 환경과 한계
+## Measurement environment and limits
 
-- 개발 장비: MacBook (Apple M5, ARM64). 컨테이너는 linux/arm64로 네이티브 실행됩니다.
-- 따라서 QEMU는 **x86-64(amd64) 호환성 확인**에 씁니다.
-- 노트북에서 잰 속도는 실제 ARM 보드의 성능이 아닙니다. 수치에는 CPU 모델과 제한 조건을 함께 적습니다.
-- 발열, 전력, NPU, 카메라 드라이버는 검증할 수 없습니다.
+- Development machine: MacBook (Apple M5, ARM64). Containers run natively as linux/arm64.
+- QEMU is therefore used to check **x86-64 (amd64) compatibility**.
+- Speeds measured on the laptop are not the performance of a real ARM board. Figures are reported with the CPU model and resource limits.
+- Heat, power, NPU and camera drivers cannot be verified.

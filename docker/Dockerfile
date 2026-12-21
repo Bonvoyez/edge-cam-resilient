@@ -1,4 +1,4 @@
-# ONNX Runtime과 모델은 버전과 체크섬을 고정해 받는다.
+# ONNX Runtime and the model are downloaded with pinned versions and checksums.
 FROM ubuntu:24.04 AS ort-arm64
 ADD --checksum=sha256:81a46251dd90da4122f4b9ceb4433f836fbc79ee1eddffca7c09033af81a1939 \
     https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-linux-aarch64-1.32.0.tgz /ort.tgz

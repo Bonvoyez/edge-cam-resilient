@@ -7,9 +7,9 @@
 
 namespace {
 
-// YOLOX 0.1.1rc0 ONNX: 입력 1x3x416x416 (BGR, 0~255), 출력 1x3549x85 (격자 디코딩 전).
+// YOLOX 0.1.1rc0 ONNX: input 1x3x416x416 (BGR, 0-255), output 1x3549x85 (before grid decoding).
 constexpr int kSize = 416;
-constexpr int kValues = 85;  // cx, cy, w, h, objectness, 클래스 80개
+constexpr int kValues = 85;  // cx, cy, w, h, objectness, 80 classes
 constexpr int kAnchors = 52 * 52 + 26 * 26 + 13 * 13;
 constexpr int kPersonClass = 0;
 constexpr float kPadValue = 114.0f;
@@ -57,7 +57,7 @@ Detector::Detector(const std::string& model_path, int threads)
 
 Detector::~Detector() { sws_freeContext(sws_); }
 
-// 비율을 유지해 왼쪽 위에 맞추고, 남는 부분은 114로 채운다.
+// Keep the aspect ratio, align to the top left and pad the rest with 114.
 void Detector::preprocess(const AVFrame& frame, float& scale) {
     scale = std::min(static_cast<float>(kSize) / frame.width,
                      static_cast<float>(kSize) / frame.height);
@@ -69,7 +69,7 @@ void Detector::preprocess(const AVFrame& frame, float& scale) {
                                 AV_PIX_FMT_BGR24, SWS_BILINEAR, nullptr, nullptr, nullptr);
     if (!sws_) throw std::runtime_error("unsupported pixel format");
 
-    // swscale이 줄 끝을 넘어 쓸 수 있어 여유를 둔다.
+    // swscale may write past the end of a row, so leave some room.
     const int stride = kSize * 3 + 64;
     bgr_.resize(static_cast<size_t>(stride) * h);
     unsigned char* dst[4] = {bgr_.data(), nullptr, nullptr, nullptr};
