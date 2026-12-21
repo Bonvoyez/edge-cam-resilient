@@ -6,6 +6,7 @@ Writes per-frame CSVs, summary.csv and conditions.json to results/latency/<run>/
 import argparse
 import csv
 import datetime
+import hashlib
 import json
 import math
 import os
@@ -54,6 +55,13 @@ def summarize(path):
     }
 
 
+def clip_seconds(path):
+    return float(run("docker", "compose", "run", "--rm", "--no-deps", "-T",
+                     "--entrypoint", "ffprobe", "camera", "-v", "error",
+                     "-show_entries", "format=duration", "-of", "csv=p=0",
+                     f"/media/{path.name}"))
+
+
 def host_cpu():
     if platform.system() == "Darwin":
         return run("sysctl", "-n", "machdep.cpu.brand_string")
@@ -71,6 +79,9 @@ def main():
 
     sample = ROOT / "media" / "sample.mp4"
     label = "sample" if sample.exists() else "testpattern"
+    # The fake camera stalls briefly when the clip loops, which would show up as latency.
+    if sample.exists() and args.warmup + args.seconds + 5 > clip_seconds(sample):
+        sys.exit("warm-up + seconds must be at least 5s shorter than media/sample.mp4")
     commit = run("git", "rev-parse", "--short", "HEAD")
     dirty = bool(run("git", "status", "--porcelain", "--untracked-files=no"))
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -85,6 +96,7 @@ def main():
         "host_cpu": host_cpu(),
         "limits": "cpus=2 mem=512m",
         "input": "media/sample.mp4" if label == "sample" else "test pattern 640x480 30fps",
+        "input_sha256": hashlib.sha256(sample.read_bytes()).hexdigest() if label == "sample" else None,
         "seconds": args.seconds,
         "warmup_s": args.warmup,
         "real_hardware": False,

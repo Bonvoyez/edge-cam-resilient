@@ -7,3 +7,5 @@ models/
 __pycache__/
 # Runs on the test pattern are functional checks, not results.
 results/**/*testpattern*/
+# Snapshots contain people and are never committed.
+results/snapshots/

@@ -52,6 +52,16 @@ The `edge` log prints a line like this every second (format only):
 
 Runs single and multi pipelines with and without an artificial 100ms inference delay, and writes the results under `results/latency/`.
 
+## Sample videos
+
+Put a clip at `media/sample.mp4` (git-ignored). Development uses `people-detection.mp4` and `one-by-one-person-detection.mp4` from [intel-iot-devkit/sample-videos](https://github.com/intel-iot-devkit/sample-videos), licensed CC BY 4.0.
+
+To save frames with the detected boxes drawn on them:
+
+```bash
+SNAPSHOT_DIR=/results/snapshots SNAPSHOT_EVERY=30 docker compose up --build
+```
+
 ## Target results
 
 Only measured values are filled in.
