@@ -90,16 +90,16 @@ From when a frame was due until **detection** finished (event logic is not imple
 - Single-thread backlog keeps growing, so its figures depend on the 30 s run length.
 - Raw data: [results/latency/20261221-173057-8f23e2d-sample](results/latency/20261221-173057-8f23e2d-sample)
 
-## Plan (12 weeks)
+## Plan
 
-- [x] Weeks 1–2: simplest version that receives RTSP and detects
+- [x] Stage 1: simplest version that receives RTSP and detects
   - [x] RTSP reception, FPS output
   - [x] YOLOX-Nano + ONNX Runtime C++ person detection
-- [x] Weeks 3–5: thread separation, queue, frame drop policy
-- [ ] Weeks 6–7: INT8 conversion and comparison
-- [ ] Weeks 8–9: MQTT, local storage, retransmission, automatic restart
-- [ ] Weeks 10–11: fault injection and 72-hour test
-- [ ] Week 12: documentation, architecture diagram, demo video
+- [x] Stage 2: thread separation, queue, frame drop policy
+- [ ] Stage 3: INT8 conversion and comparison
+- [ ] Stage 4: MQTT, local storage, retransmission, automatic restart
+- [ ] Stage 5: fault injection and 72-hour test
+- [ ] Stage 6: documentation, architecture diagram, demo video
 
 No face recognition, LLM chatbot or app until the four results exist. Time goes into system stability rather than model training.
 
