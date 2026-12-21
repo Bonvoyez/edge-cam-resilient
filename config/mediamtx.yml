@@ -1,0 +1,4 @@
+paths:
+  cam:
+    runOnInit: sh /camera.sh
+    runOnInitRestart: yes
