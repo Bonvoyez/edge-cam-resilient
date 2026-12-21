@@ -12,7 +12,7 @@ RUN mkdir /opt/onnxruntime && tar -xzf /ort.tgz -C /opt/onnxruntime --strip-comp
 
 FROM ubuntu:24.04 AS build
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    g++ cmake make pkg-config libavformat-dev libavcodec-dev libavutil-dev libswscale-dev
+    g++ cmake make pkg-config libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libsqlite3-dev
 COPY --from=ort /opt/onnxruntime /opt/onnxruntime
 WORKDIR /src
 COPY CMakeLists.txt ./
@@ -23,7 +23,7 @@ RUN cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j \
 
 FROM ubuntu:24.04
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    libavformat60 libavcodec60 libavutil58 libswscale7 && rm -rf /var/lib/apt/lists/*
+    libavformat60 libavcodec60 libavutil58 libswscale7 libsqlite3-0 && mkdir /data && rm -rf /var/lib/apt/lists/*
 COPY --from=ort /opt/onnxruntime/lib/ /usr/local/lib/
 RUN ldconfig
 ADD --checksum=sha256:c789161ed43c8269fcd4e67c67eeeb4e80c622da2eb296a20bc6007bd18a0b7d --chmod=644 \

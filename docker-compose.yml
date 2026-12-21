@@ -22,8 +22,13 @@ services:
       SNAPSHOT_LIMIT: ${SNAPSHOT_LIMIT:-20}
     volumes:
       - ./results:/results
+      # A named volume: SQLite locking is not reliable on macOS bind mounts.
+      - edge-data:/data
     depends_on:
       - camera
     cpus: 2
     mem_limit: 512m
     restart: unless-stopped
+
+volumes:
+  edge-data:
