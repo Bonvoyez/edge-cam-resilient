@@ -65,17 +65,23 @@ struct Item {
     FramePtr frame;
     long long session = 0;  // A new connection also resets the stream time base.
     double pts_s = -1;      // Time within the stream; negative if unknown.
+    long long seq = 0;      // Counts received frames, so gaps reveal drops.
+    Clock::time_point received;
 };
+
+double seconds(Clock::time_point t) {
+    return std::chrono::duration<double>(t.time_since_epoch()).count();
+}
 
 // Shared by the receive and inference threads.
 class Stats {
 public:
-    void processed(double infer_ms, double lag_ms, int persons, float score) {
+    void processed(double infer_ms, double latency_ms, int persons, float score) {
         std::lock_guard<std::mutex> lock(mutex_);
         ++total_;
         ++window_;
         infer_ms_ += infer_ms;
-        lag_ms_ = std::max(lag_ms_, lag_ms);
+        latency_ms_ = std::max(latency_ms_, latency_ms);
         persons_ = std::max(persons_, persons);
         best_ = std::max(best_, score);
     }
@@ -96,9 +102,9 @@ public:
         const std::chrono::duration<double> elapsed = Clock::now() - window_start_;
         if (elapsed.count() < 1.0) return;
         std::printf("[edge] fps=%.1f frames=%lld dropped=%lld reconnects=%lld infer_ms=%.1f "
-                    "lag_ms=%.0f persons=%d score=%.2f\n",
+                    "latency_ms=%.0f persons=%d score=%.2f\n",
                     window_ / elapsed.count(), total_, dropped_, reconnects_,
-                    window_ ? infer_ms_ / window_ : 0.0, lag_ms_, persons_, best_);
+                    window_ ? infer_ms_ / window_ : 0.0, latency_ms_, persons_, best_);
         restart_locked();
     }
 
@@ -111,7 +117,7 @@ private:
     void restart_locked() {
         window_ = 0;
         infer_ms_ = 0;
-        lag_ms_ = 0;
+        latency_ms_ = 0;
         persons_ = 0;
         best_ = 0;
         window_start_ = Clock::now();
@@ -123,45 +129,62 @@ private:
     long long reconnects_ = 0;
     int window_ = 0;
     double infer_ms_ = 0;  // sum over the window
-    double lag_ms_ = 0;    // maximum over the window
+    double latency_ms_ = 0;  // maximum over the window
     int persons_ = 0;      // highest count in a single frame in the window
     float best_ = 0;       // best score in the window
     Clock::time_point window_start_ = Clock::now();
 };
 
 // Detects and records one frame. Call from a single thread only.
+// During the warm-up nothing is written to the CSV and no artificial delay is added,
+// so the latency baseline is taken while the pipeline is not yet overloaded.
 class Processor {
 public:
-    Processor(Detector& detector, Stats& stats, std::chrono::milliseconds delay)
-        : detector_(detector), stats_(stats), delay_(delay) {}
+    Processor(Detector& detector, Stats& stats, std::chrono::milliseconds delay,
+              std::chrono::seconds warmup, std::FILE* csv)
+        : detector_(detector), stats_(stats), delay_(delay), warmup_(warmup), csv_(csv) {}
 
     void operator()(const Item& item) {
         const auto start = Clock::now();
+        if (first_ == Clock::time_point{}) first_ = start;
+        const bool warm = start - first_ >= warmup_;
+
         const auto boxes = detector_.detect(*item.frame);
-        std::this_thread::sleep_for(delay_);  // Above 0 only to simulate a slow device.
+        if (warm) std::this_thread::sleep_for(delay_);  // Above 0 only to simulate a slow device.
         const auto end = Clock::now();
-        stats_.processed(std::chrono::duration<double, std::milli>(end - start).count(),
-                         lag_ms(item, end), static_cast<int>(boxes.size()),
+
+        const double infer_ms = std::chrono::duration<double, std::milli>(end - start).count();
+        const double proc_ms =
+            std::chrono::duration<double, std::milli>(end - item.received).count();
+        const double latency = latency_ms(item, end, proc_ms);
+        stats_.processed(infer_ms, latency, static_cast<int>(boxes.size()),
                          boxes.empty() ? 0.0f : boxes.front().score);
+        if (csv_ && warm) {
+            std::fprintf(csv_, "%lld,%lld,%.6f,%.3f,%.3f,%.3f\n", item.session, item.seq,
+                         seconds(end), latency, proc_ms, infer_ms);
+        }
     }
 
 private:
-    // How far behind the stream timeline we are. The fastest moment of this connection is zero.
-    double lag_ms(const Item& item, Clock::time_point now) {
-        if (item.pts_s < 0) return 0;
-        const double offset =
-            std::chrono::duration<double>(now.time_since_epoch()).count() - item.pts_s;
+    // Time from when the frame was due to arrive until detection finished.
+    // "Due" is its stream timestamp plus the smallest receive delay seen on this connection,
+    // so time spent waiting unread in socket buffers is included.
+    double latency_ms(const Item& item, Clock::time_point done, double proc_ms) {
+        if (item.pts_s < 0) return proc_ms;
         if (item.session != session_) {
             session_ = item.session;
             base_ = std::numeric_limits<double>::max();
         }
-        base_ = std::min(base_, offset);
-        return (offset - base_) * 1000;
+        base_ = std::min(base_, seconds(item.received) - item.pts_s);
+        return (seconds(done) - item.pts_s - base_) * 1000;
     }
 
     Detector& detector_;
     Stats& stats_;
     const std::chrono::milliseconds delay_;
+    const std::chrono::seconds warmup_;
+    std::FILE* const csv_;
+    Clock::time_point first_{};
     long long session_ = -1;
     double base_ = 0;
 };
@@ -203,11 +226,13 @@ void run_session(const char* url, long long session, Stats& stats, Sink&& sink) 
     while (!g_stop) {
         deadline.reset();
         if (av_read_frame(fmt.get(), pkt.get()) < 0) return;
+        const auto received = Clock::now();
 
         if (pkt->stream_index == video && avcodec_send_packet(dec.get(), pkt.get()) == 0) {
             while (avcodec_receive_frame(dec.get(), frame.get()) == 0) {
                 Item item;
                 item.session = session;
+                item.received = received;
                 const auto ts = frame->best_effort_timestamp;
                 if (ts != AV_NOPTS_VALUE) {
                     item.pts_s = ts * av_q2d(fmt->streams[video]->time_base);
@@ -261,12 +286,24 @@ int main(int argc, char** argv) {
     const bool multi = pipeline == "multi";
     const int queue_size = env_int("QUEUE_SIZE", kDefaultQueueSize);
     const int delay_ms = std::max(0, env_int("INFER_DELAY_MS", 0));
-    std::printf("[edge] pipeline=%s queue=%d infer_delay_ms=%d\n", pipeline.c_str(),
-                multi ? std::max(1, queue_size) : 0, delay_ms);
+    const int warmup_s = std::max(0, env_int("WARMUP_S", 0));
+    std::printf("[edge] pipeline=%s queue=%d infer_delay_ms=%d warmup_s=%d\n", pipeline.c_str(),
+                multi ? std::max(1, queue_size) : 0, delay_ms, warmup_s);
+
+    std::unique_ptr<std::FILE, int (*)(std::FILE*)> csv(nullptr, &std::fclose);
+    if (const char* path = std::getenv("LATENCY_CSV"); path && *path) {
+        csv.reset(std::fopen(path, "w"));
+        if (!csv) {
+            std::fprintf(stderr, "[edge] cannot write %s\n", path);
+            return 1;
+        }
+        std::fputs("session,seq,done_s,latency_ms,proc_ms,infer_ms\n", csv.get());
+    }
 
     avformat_network_init();
     Stats stats;
-    Processor process(*detector, stats, std::chrono::milliseconds(delay_ms));
+    Processor process(*detector, stats, std::chrono::milliseconds(delay_ms),
+                      std::chrono::seconds(warmup_s), csv.get());
     DropOldestQueue<Item> queue(static_cast<std::size_t>(std::max(1, queue_size)));
 
     auto run_item = [&](const Item& item) {
@@ -287,8 +324,10 @@ int main(int argc, char** argv) {
     }
 
     long long session = 0;
+    long long seq = 0;
     while (!g_stop) {
         run_session(url, session, stats, [&](Item item) {
+            item.seq = ++seq;
             if (!multi) {
                 run_item(item);
             } else if (queue.push(std::move(item))) {
