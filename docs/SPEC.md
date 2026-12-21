@@ -56,6 +56,8 @@ docker compose down                # clean up
 |---|---|
 | `src/main.cpp` | RTSP connect/reconnect, decoding, receive and inference threads, per-second log |
 | `src/queue.hpp`, `tests/queue_test.cpp` | Drop-oldest queue and its test (run during the image build) |
+| `src/event.{hpp,cpp}`, `tests/event_test.cpp` | enter/exit event logic and its tests |
+| `src/snapshot.{hpp,cpp}` | Saves frames with boxes (debug) |
 | `src/detector.{hpp,cpp}` | Preprocessing, ONNX inference, output decoding, NMS |
 | `CMakeLists.txt` | Build (`ORT_DIR` defaults to `/opt/onnxruntime`) |
 | `docker/Dockerfile` | Fetches ORT and the model with pinned checksums, then builds |
@@ -99,8 +101,8 @@ docker compose down                # clean up
 - If `detect()` fails, the process exits with code 1 and compose restarts it.
 - `DESCRIBE failed: 404` may appear once at startup, because the edge connects before the camera publishes. The retry resolves it.
 - No status log is printed while disconnected or stalled.
-- Only the queue has automated tests.
-- Heavily cut-off people (at the frame edge, or only a leg visible) were missed in 2 of 40 snapshots. T2 should not treat a single missed frame as an exit.
+- Only the queue and the event logic have automated tests.
+- Heavily cut-off people (at the frame edge, or only a leg visible) were missed in 2 of 40 snapshots. The 2 s exit timeout covers short misses.
 - The fake camera stalls for under a second when the clip loops, which raises `latency_ms` from then on. Keep measurement runs shorter than the clip, and solve this before the 72-hour test.
 - `SNAPSHOT_DIR`, `SNAPSHOT_EVERY`, `SNAPSHOT_LIMIT` save frames with boxes (debug only).
 
@@ -126,14 +128,19 @@ Core principle: **write an event to disk first, then send it.** A failed send or
 - On shutdown every thread must wake up and be joined.
 - **Keep a baseline:** the single-thread behavior stays available (`PIPELINE=single|multi`).
 
-## 7. Events [Proposed]
+## 7. Events [Decided]
 
 One event is "a person appeared", not "a frame with a person".
 
-- `enter`: detected in at least M of the last N frames (start with 3 of 5)
-- `exit`: nothing detected for T seconds (start with 2)
+- `enter`: detected in at least 3 of the last 5 processed frames
+- `exit`: nothing detected for 2 seconds, measured from the time frames were received (monotonic clock)
+- A frame arriving after a gap of 2 seconds or more first ends the current visit, and older hits are discarded. While no frames arrive at all (camera down), no exit is emitted until they resume.
+- No exit is emitted on shutdown.
+- `persons` and `score` are the highest values in the entering window (`enter`) or during the visit (`exit`).
 - No object tracking or ROI at first.
-- Put the logic in its own files (`src/event.{hpp,cpp}`) so it can be tested without video or a model.
+- The logic lives in `src/event.{hpp,cpp}` and is tested without video or a model (`tests/event_test.cpp`).
+- Events are only logged for now: `[edge] event id= type= ts_ms= persons= score=`. `id` is `<DEVICE_ID, default edge-1>-<process start ms>-<n>`.
+- Checked by eye against one-frame-per-second sheets: `people-detection.mp4` gave 4 visits / 8 events, `one-by-one-person-detection.mp4` gave 6 visits / 12 events, matching the footage. These are easy clips (fixed camera, clear gaps between visits).
 
 ## 8. Storage and delivery [Proposed]
 
@@ -179,11 +186,11 @@ Work from the top. Put your name under `Owner` before starting.
 | ID | Task | Main files | Done when | Owner | Status |
 |---|---|---|---|---|---|
 | T1 | Verify detection on footage of people | `src/detector.cpp` | Results for frames with and without people are checked by eye (save images with boxes) | Claude Code | Done (checked by eye, not an accuracy measurement) |
-| T2 | Event logic + unit tests | `src/event.*`, `tests/` | enter/exit tests pass on fake detection sequences | | Open |
+| T2 | Event logic + unit tests | `src/event.*`, `tests/` | enter/exit tests pass on fake detection sequences | Claude Code | Done |
 | T3 | Thread separation + drop policy | `src/main.cpp`, `src/queue.hpp` | single/multi switch, drop count logged, clean shutdown | Claude Code | Done |
 | T4 | Latency p50/p95 measurement | `src/`, `scripts/`, `results/` | CSV for result 2 | Claude Code | Measured for detection only; rerun after event logic |
 | T5 | INT8 conversion and comparison | `tools/quantize/` | Table for result 1 | | Open |
-| T6 | SQLite storage | `src/store.*` | Stored events survive a forced kill | | After T2 |
+| T6 | SQLite storage | `src/store.*` | Stored events survive a forced kill | | Open |
 | T7 | MQTT publish and retry | `src/publisher.*`, `docker-compose.yml` | Everything arrives after the broker goes down and comes back | | After T6 |
 | T8 | Receiver + simple dashboard | `dashboard/` | Removes duplicates, lists events | | Can run alongside T7 |
 | T9 | Fault injection scripts | `scripts/`, `results/` | Result 3 | | After T7, T8 |
