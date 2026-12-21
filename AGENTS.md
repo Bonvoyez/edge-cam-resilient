@@ -1,8 +1,9 @@
-# 에이전트 작업 안내
+# Agent guide
 
-작업 전에 [docs/SPEC.md](docs/SPEC.md)를 읽습니다. 구조, 현재 상태, 작업 목록이 거기에 있습니다.
+Read [docs/SPEC.md](docs/SPEC.md) before working. It holds the architecture, current state and task list.
 
-- 빌드·실행은 컨테이너에서: `docker compose up --build`
-- 시작할 때 SPEC §10에 담당을 적고, 작업마다 브랜치를 따로 만듭니다.
-- 결과 수치는 실제로 잰 값만 적습니다. 확인하지 못한 것은 "미확인"이라고 씁니다.
-- `media/`, `models/`, DB 파일은 커밋하지 않습니다.
+- Build and run inside containers: `docker compose up --build`
+- Before starting, put your name on the task in SPEC §10, and use a separate branch per task.
+- Report only measured values. Label anything you did not check as "not verified".
+- Do not commit `media/`, `models/` or database files.
+- Write documentation, comments and PR descriptions in English.

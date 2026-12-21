@@ -7,7 +7,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil libswscale)
 
-set(ORT_DIR "/opt/onnxruntime" CACHE PATH "ONNX Runtime 설치 경로")
+set(ORT_DIR "/opt/onnxruntime" CACHE PATH "ONNX Runtime install path")
 find_library(ORT_LIB onnxruntime PATHS ${ORT_DIR}/lib REQUIRED NO_DEFAULT_PATH)
 
 add_executable(edge src/main.cpp src/detector.cpp)

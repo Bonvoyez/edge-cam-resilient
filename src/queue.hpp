@@ -1,4 +1,4 @@
-// 크기가 고정된 큐. 가득 차면 가장 오래된 항목을 버려 지연이 쌓이지 않게 한다.
+// Fixed-size queue. When full it drops the oldest item so latency does not build up.
 #pragma once
 
 #include <condition_variable>
@@ -13,7 +13,7 @@ class DropOldestQueue {
 public:
     explicit DropOldestQueue(std::size_t capacity) : capacity_(capacity > 0 ? capacity : 1) {}
 
-    // 오래된 항목을 버렸거나 이미 닫혀서 받지 못했으면 true.
+    // Returns true if an old item was dropped, or the queue is closed and the item was rejected.
     bool push(T item) {
         bool dropped = false;
         {
@@ -29,7 +29,7 @@ public:
         return dropped;
     }
 
-    // 항목이 올 때까지 기다린다. 닫히면 남은 항목은 버리고 nullopt를 돌려준다.
+    // Blocks until an item arrives. After close, remaining items are discarded and nullopt is returned.
     std::optional<T> pop() {
         std::unique_lock<std::mutex> lock(mutex_);
         ready_.wait(lock, [this] { return closed_ || !items_.empty(); });

@@ -1,6 +1,6 @@
 #!/bin/sh
-# MediaMTX가 실행한다. 영상 파일을 실시간 속도로 반복 송출한다.
-# RTSP_PORT, MTX_PATH는 MediaMTX가 넣어 준다.
+# Run by MediaMTX. Loops the video file at real-time speed.
+# MediaMTX provides RTSP_PORT and MTX_PATH.
 if [ -f /media/sample.mp4 ]; then
     set -- -re -stream_loop -1 -i /media/sample.mp4
 else

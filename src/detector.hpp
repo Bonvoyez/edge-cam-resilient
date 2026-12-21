@@ -1,4 +1,4 @@
-// YOLOX-Nano(COCO)로 사람만 찾는다.
+// Finds only people, using YOLOX-Nano (COCO).
 #pragma once
 
 extern "C" {
@@ -11,7 +11,7 @@ extern "C" {
 #include <vector>
 
 struct Box {
-    float x1, y1, x2, y2;  // 원본 프레임 좌표
+    float x1, y1, x2, y2;  // original frame coordinates
     float score;
 };
 

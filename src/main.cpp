@@ -1,5 +1,5 @@
-// RTSP에서 프레임을 받아 디코딩하고 사람을 탐지한 뒤 초당 상태를 출력한다.
-// 연결이 끊기거나 응답이 없으면 다시 접속한다.
+// Receives frames over RTSP, decodes them, detects people and prints status every second.
+// Reconnects when the connection drops or stops responding.
 #include "detector.hpp"
 #include "queue.hpp"
 
@@ -28,14 +28,14 @@ using Clock = std::chrono::steady_clock;
 
 constexpr auto kIoTimeout = std::chrono::seconds(5);
 constexpr auto kReconnectDelay = std::chrono::seconds(1);
-constexpr int kInferThreads = 2;  // 컨테이너 CPU 제한과 맞춘다.
+constexpr int kInferThreads = 2;  // Matches the container CPU limit.
 constexpr int kDefaultQueueSize = 2;
 
 std::atomic<bool> g_stop{false};
-std::atomic<bool> g_failed{false};  // 추론 실패. 0이 아닌 코드로 끝내 재시작하게 한다.
+std::atomic<bool> g_failed{false};  // Inference failed. Exit non-zero so we get restarted.
 void on_signal(int) { g_stop = true; }
 
-// FFmpeg의 블로킹 호출을 끊기 위한 마감 시각.
+// Deadline used to interrupt blocking FFmpeg calls.
 struct Deadline {
     Clock::time_point at;
     void reset() { at = Clock::now() + kIoTimeout; }
@@ -63,11 +63,11 @@ using FramePtr = std::unique_ptr<AVFrame, FrameFree>;
 
 struct Item {
     FramePtr frame;
-    long long session = 0;  // 접속이 바뀌면 영상 시각의 기준도 바뀐다.
-    double pts_s = -1;      // 영상 안의 시각. 없으면 음수.
+    long long session = 0;  // A new connection also resets the stream time base.
+    double pts_s = -1;      // Time within the stream; negative if unknown.
 };
 
-// 수신 스레드와 추론 스레드가 함께 쓴다.
+// Shared by the receive and inference threads.
 class Stats {
 public:
     void processed(double infer_ms, double lag_ms, int persons, float score) {
@@ -90,7 +90,7 @@ public:
         ++reconnects_;
     }
 
-    // 패킷을 읽을 때마다 호출한다. 끊기거나 멈춘 동안에는 출력하지 않는다.
+    // Called for every packet. Nothing is printed while disconnected or stalled.
     void report() {
         std::lock_guard<std::mutex> lock(mutex_);
         const std::chrono::duration<double> elapsed = Clock::now() - window_start_;
@@ -122,14 +122,14 @@ private:
     long long dropped_ = 0;
     long long reconnects_ = 0;
     int window_ = 0;
-    double infer_ms_ = 0;  // 구간 합계
-    double lag_ms_ = 0;    // 구간 최댓값
-    int persons_ = 0;      // 구간 중 한 프레임의 최대 인원
-    float best_ = 0;       // 구간 중 최고 점수
+    double infer_ms_ = 0;  // sum over the window
+    double lag_ms_ = 0;    // maximum over the window
+    int persons_ = 0;      // highest count in a single frame in the window
+    float best_ = 0;       // best score in the window
     Clock::time_point window_start_ = Clock::now();
 };
 
-// 프레임 하나를 탐지하고 기록한다. 한 스레드에서만 호출한다.
+// Detects and records one frame. Call from a single thread only.
 class Processor {
 public:
     Processor(Detector& detector, Stats& stats, std::chrono::milliseconds delay)
@@ -138,7 +138,7 @@ public:
     void operator()(const Item& item) {
         const auto start = Clock::now();
         const auto boxes = detector_.detect(*item.frame);
-        std::this_thread::sleep_for(delay_);  // 느린 장비를 흉내 낼 때만 0보다 크다.
+        std::this_thread::sleep_for(delay_);  // Above 0 only to simulate a slow device.
         const auto end = Clock::now();
         stats_.processed(std::chrono::duration<double, std::milli>(end - start).count(),
                          lag_ms(item, end), static_cast<int>(boxes.size()),
@@ -146,7 +146,7 @@ public:
     }
 
 private:
-    // 영상 시각에 비해 얼마나 뒤처졌는지. 접속 중 가장 빨랐던 때를 0으로 본다.
+    // How far behind the stream timeline we are. The fastest moment of this connection is zero.
     double lag_ms(const Item& item, Clock::time_point now) {
         if (item.pts_s < 0) return 0;
         const double offset =
@@ -166,8 +166,8 @@ private:
     double base_ = 0;
 };
 
-// 한 번 접속해서 끊길 때까지 프레임을 읽는다.
-// sink는 디코딩한 프레임을 받는다.
+// Connects once and reads frames until the connection drops.
+// sink receives each decoded frame.
 template <typename Sink>
 void run_session(const char* url, long long session, Stats& stats, Sink&& sink) {
     Deadline deadline;
@@ -181,7 +181,7 @@ void run_session(const char* url, long long session, Stats& stats, Sink&& sink) 
     av_dict_set(&opts, "rtsp_transport", "tcp", 0);
     const int opened = avformat_open_input(&raw, url, nullptr, &opts);
     av_dict_free(&opts);
-    if (opened < 0) return;  // 실패하면 FFmpeg가 raw를 해제한다.
+    if (opened < 0) return;  // On failure FFmpeg frees raw.
     std::unique_ptr<AVFormatContext, FormatCloser> fmt(raw);
 
     if (avformat_find_stream_info(fmt.get(), nullptr) < 0) return;
@@ -197,7 +197,7 @@ void run_session(const char* url, long long session, Stats& stats, Sink&& sink) 
     if (avcodec_open2(dec.get(), codec, nullptr) < 0) return;
 
     std::printf("[edge] connected %dx%d\n", dec->width, dec->height);
-    // 접속에 걸린 시간이 첫 FPS 값에 섞이지 않도록 구간을 새로 시작한다.
+    // Start a new window so connection time does not skew the first FPS value.
     stats.restart_window();
 
     while (!g_stop) {
@@ -214,7 +214,7 @@ void run_session(const char* url, long long session, Stats& stats, Sink&& sink) 
                 }
                 item.frame.reset(av_frame_alloc());
                 if (!item.frame) return;
-                av_frame_move_ref(item.frame.get(), frame.get());  // 픽셀은 복사하지 않는다.
+                av_frame_move_ref(item.frame.get(), frame.get());  // Pixels are not copied.
                 sink(std::move(item));
             }
         }
@@ -231,7 +231,7 @@ int env_int(const char* name, int fallback) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    std::setvbuf(stdout, nullptr, _IOLBF, 0);  // docker logs에 바로 보이도록
+    std::setvbuf(stdout, nullptr, _IOLBF, 0);  // So lines show up in docker logs right away.
     std::signal(SIGINT, on_signal);
     std::signal(SIGTERM, on_signal);
 
