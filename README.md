@@ -41,8 +41,16 @@ If `media/sample.mp4` exists it is looped; otherwise a test pattern is streamed.
 The `edge` log prints a line like this every second (format only):
 
 ```
-[edge] fps=<measured> frames=<total> dropped=<total> reconnects=<count> infer_ms=<mean> lag_ms=<backlog> persons=<max count> score=<best score>
+[edge] fps=<measured> frames=<total> dropped=<total> reconnects=<count> infer_ms=<mean> latency_ms=<worst latency> persons=<max count> score=<best score>
 ```
+
+## Measuring latency
+
+```bash
+./scripts/measure_latency.py
+```
+
+Runs single and multi pipelines with and without an artificial 100ms inference delay, and writes the results under `results/latency/`.
 
 ## Target results
 
