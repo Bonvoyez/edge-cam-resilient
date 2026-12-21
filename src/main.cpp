@@ -1,6 +1,7 @@
 // Receives frames over RTSP, decodes them, detects people and prints status every second.
 // Reconnects when the connection drops or stops responding.
 #include "detector.hpp"
+#include "event.hpp"
 #include "queue.hpp"
 #include "snapshot.hpp"
 
@@ -142,9 +143,11 @@ private:
 class Processor {
 public:
     Processor(Detector& detector, Stats& stats, std::chrono::milliseconds delay,
-              std::chrono::seconds warmup, std::FILE* csv, SnapshotWriter* snapshots)
+              std::chrono::seconds warmup, std::FILE* csv, SnapshotWriter* snapshots,
+              std::string device_id)
         : detector_(detector), stats_(stats), delay_(delay), warmup_(warmup), csv_(csv),
-          snapshots_(snapshots) {}
+          snapshots_(snapshots), id_prefix_(std::move(device_id) + "-" +
+                                             std::to_string(wall_ms()) + "-") {}
 
     void operator()(const Item& item) {
         const auto start = Clock::now();
@@ -153,14 +156,19 @@ public:
 
         const auto boxes = detector_.detect(*item.frame);
         if (warm) std::this_thread::sleep_for(delay_);  // Above 0 only to simulate a slow device.
+        const int persons = static_cast<int>(boxes.size());
+        const float score = boxes.empty() ? 0.0f : boxes.front().score;
+        const auto received_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                     item.received.time_since_epoch())
+                                     .count();
+        for (const Event& event : events_.update(received_ms, persons, score)) log_event(event);
         const auto end = Clock::now();
 
         const double infer_ms = std::chrono::duration<double, std::milli>(end - start).count();
         const double proc_ms =
             std::chrono::duration<double, std::milli>(end - item.received).count();
         const double latency = latency_ms(item, end, proc_ms);
-        stats_.processed(infer_ms, latency, static_cast<int>(boxes.size()),
-                         boxes.empty() ? 0.0f : boxes.front().score);
+        stats_.processed(infer_ms, latency, persons, score);
         if (snapshots_) snapshots_->maybe_save(*item.frame, item.seq, boxes);
         if (csv_ && warm) {
             std::fprintf(csv_, "%lld,%lld,%.6f,%.3f,%.3f,%.3f\n", item.session, item.seq,
@@ -169,6 +177,20 @@ public:
     }
 
 private:
+    static long long wall_ms() {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(
+                   std::chrono::system_clock::now().time_since_epoch())
+            .count();
+    }
+
+    // Events are only logged for now; storage and delivery come in T6 and T7.
+    void log_event(const Event& event) {
+        std::printf("[edge] event id=%s%lld type=%s ts_ms=%lld persons=%d score=%.2f\n",
+                    id_prefix_.c_str(), ++event_count_,
+                    event.type == EventType::enter ? "enter" : "exit", wall_ms(), event.persons,
+                    event.score);
+    }
+
     // Time from when the frame was due to arrive until detection finished.
     // "Due" is its stream timestamp plus the smallest receive delay seen on this connection,
     // so time spent waiting unread in socket buffers is included.
@@ -188,6 +210,9 @@ private:
     const std::chrono::seconds warmup_;
     std::FILE* const csv_;
     SnapshotWriter* const snapshots_;
+    const std::string id_prefix_;  // <device_id>-<start time>-
+    long long event_count_ = 0;
+    EventDetector events_;
     Clock::time_point first_{};
     long long session_ = -1;
     double base_ = 0;
@@ -311,8 +336,10 @@ int main(int argc, char** argv) {
         snapshots = std::make_unique<SnapshotWriter>(dir, env_int("SNAPSHOT_EVERY", 60),
                                                      env_int("SNAPSHOT_LIMIT", 20));
     }
+    const char* device = std::getenv("DEVICE_ID");
     Processor process(*detector, stats, std::chrono::milliseconds(delay_ms),
-                      std::chrono::seconds(warmup_s), csv.get(), snapshots.get());
+                      std::chrono::seconds(warmup_s), csv.get(), snapshots.get(),
+                      device && *device ? device : "edge-1");
     DropOldestQueue<Item> queue(static_cast<std::size_t>(std::max(1, queue_size)));
 
     auto run_item = [&](const Item& item) {

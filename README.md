@@ -19,7 +19,7 @@ flowchart LR
     S -->|MQTT| M[Mosquitto] --> U[Dashboard]
 ```
 
-Implemented so far: `fake camera → receive → person detection (FP32)`.
+Implemented so far: `fake camera → receive → person detection (FP32) → enter/exit events` (events are logged, not yet stored).
 Reception and inference run on separate threads, and old frames are dropped when inference falls behind. Set `PIPELINE=single` to compare with a single thread.
 
 | Real equipment | Substitute |
