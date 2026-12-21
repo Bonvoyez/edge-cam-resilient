@@ -87,10 +87,10 @@ docker compose down                # clean up
 
 | Verified | Not verified |
 |---|---|
-| linux/arm64 build and run | **Whether people are actually detected** |
-| 640x480 30fps test pattern reception | Real video file (`sample.mp4`) input |
-| Reconnection after stopping or pausing the camera | amd64 build |
-| Inference runs without errors | Long runs |
+| linux/arm64 build and run | Detection accuracy on a labeled set |
+| Person detection, checked by eye on 40 snapshots of two sample videos | amd64 build |
+| Reconnection after stopping or pausing the camera | Long runs |
+| Latency, single vs multi, on `people-detection.mp4` | Latency including event logic |
 
 ### Known issues
 
@@ -100,6 +100,9 @@ docker compose down                # clean up
 - `DESCRIBE failed: 404` may appear once at startup, because the edge connects before the camera publishes. The retry resolves it.
 - No status log is printed while disconnected or stalled.
 - Only the queue has automated tests.
+- Heavily cut-off people (at the frame edge, or only a leg visible) were missed in 2 of 40 snapshots. T2 should not treat a single missed frame as an exit.
+- The fake camera stalls for under a second when the clip loops, which raises `latency_ms` from then on. Keep measurement runs shorter than the clip, and solve this before the 72-hour test.
+- `SNAPSHOT_DIR`, `SNAPSHOT_EVERY`, `SNAPSHOT_LIMIT` save frames with boxes (debug only).
 
 ## 5. Target architecture [Proposed]
 
@@ -175,10 +178,10 @@ Work from the top. Put your name under `Owner` before starting.
 
 | ID | Task | Main files | Done when | Owner | Status |
 |---|---|---|---|---|---|
-| T1 | Verify detection on footage of people | `src/detector.cpp` | Results for frames with and without people are checked by eye (save images with boxes) | | Waiting (needs video) |
+| T1 | Verify detection on footage of people | `src/detector.cpp` | Results for frames with and without people are checked by eye (save images with boxes) | Claude Code | Done (checked by eye, not an accuracy measurement) |
 | T2 | Event logic + unit tests | `src/event.*`, `tests/` | enter/exit tests pass on fake detection sequences | | Open |
 | T3 | Thread separation + drop policy | `src/main.cpp`, `src/queue.hpp` | single/multi switch, drop count logged, clean shutdown | Claude Code | Done |
-| T4 | Latency p50/p95 measurement | `src/`, `scripts/`, `results/` | CSV for result 2 | Claude Code | Tool done; official run needs `media/sample.mp4` |
+| T4 | Latency p50/p95 measurement | `src/`, `scripts/`, `results/` | CSV for result 2 | Claude Code | Measured for detection only; rerun after event logic |
 | T5 | INT8 conversion and comparison | `tools/quantize/` | Table for result 1 | | Open |
 | T6 | SQLite storage | `src/store.*` | Stored events survive a forced kill | | After T2 |
 | T7 | MQTT publish and retry | `src/publisher.*`, `docker-compose.yml` | Everything arrives after the broker goes down and comes back | | After T6 |

@@ -4,7 +4,7 @@ A virtual edge AI camera: a C++ video analytics system that **does not lose even
 
 > **Status: early draft.** RTSP reception, FPS reporting, reconnection and two-thread processing work, and YOLOX-Nano inference runs.
 > Checked on: linux/arm64, 640x480 30fps test pattern, automatic reconnection after stopping or pausing the camera container.
-> Not checked: **whether people are actually detected** (the test pattern has no people), real video file input, amd64.
+> Person detection was checked by eye on two sample videos. Not checked: amd64, long runs, detection accuracy on a labeled set.
 > **Not verified on real hardware:** everything runs in a virtual environment on a laptop.
 
 ## Architecture
@@ -69,15 +69,32 @@ Only measured values are filled in.
 | # | Topic | What is measured | Result |
 |---|---|---|---|
 | 1 | Optimization | FP32 vs INT8: speed, memory, accuracy | Not measured |
-| 2 | Real-time behavior | Single vs multi-thread latency p50/p95 | Not measured |
+| 2 | Real-time behavior | Single vs multi-thread latency p50/p95 | [Measured, detection only](#result-2-latency) |
 | 3 | Failure recovery | Lost and duplicated events after a 10-minute outage and forced kills | Not measured |
 | 4 | Stability | Memory growth and restart count over 72 hours | Not measured |
 
+### Result 2: latency
+
+From when a frame was due until **detection** finished (event logic is not implemented yet). Range over 3 runs.
+
+| Pipeline | Added inference delay | p50 | p95 | Frames dropped |
+|---|---|---|---|---|
+| single | none | 16.8 ms | 18.7–19.2 ms | 0 |
+| multi | none | 16.6–17.7 ms | 18.5–20.7 ms | 0 |
+| single | 100 ms | 4.63–4.67 s | 8.71–8.76 s | 0 |
+| multi | 100 ms | 254–255 ms | 294–295 ms | 107 of about 329 |
+
+- Apple M5, linux/arm64 container limited to 2 CPUs and 512MB, **not verified on real hardware**
+- Input: `people-detection.mp4` (768x432, 12fps) looped over RTSP; 30 s measured after 10 s warm-up; commit `8f23e2d`
+- With no added delay the two pipelines perform the same. The 100 ms delay is artificial, to stand in for a slower device.
+- Single-thread backlog keeps growing, so its figures depend on the 30 s run length.
+- Raw data: [results/latency/20261221-173057-8f23e2d-sample](results/latency/20261221-173057-8f23e2d-sample)
+
 ## Plan (12 weeks)
 
-- [ ] Weeks 1–2: simplest version that receives RTSP and detects
+- [x] Weeks 1–2: simplest version that receives RTSP and detects
   - [x] RTSP reception, FPS output
-  - [ ] YOLOX-Nano + ONNX Runtime C++ person detection (runs, detection not yet verified)
+  - [x] YOLOX-Nano + ONNX Runtime C++ person detection
 - [x] Weeks 3–5: thread separation, queue, frame drop policy
 - [ ] Weeks 6–7: INT8 conversion and comparison
 - [ ] Weeks 8–9: MQTT, local storage, retransmission, automatic restart
