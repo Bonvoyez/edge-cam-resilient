@@ -1,0 +1,16 @@
+{
+  "commit": "9f4bb55",
+  "uncommitted_changes": false,
+  "outage_s": 600,
+  "kills": 3,
+  "receiver_down_s": 30,
+  "events_stored_on_edge": 106,
+  "events_received": 106,
+  "lost": 0,
+  "not_marked_sent": 0,
+  "dropped_by_backlog_limit": 0,
+  "duplicate_deliveries_ignored": 0,
+  "duplicates_stored": 0,
+  "max_delivery_delay_s": 695.1,
+  "real_hardware": false
+}

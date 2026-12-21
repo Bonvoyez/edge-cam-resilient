@@ -156,7 +156,7 @@ One event is "a person appeared", not "a frame with a person".
 - Each event is stored (§8), then logged: `[edge] event id= type= ts_ms= persons= score=`. `id` is `<DEVICE_ID, default edge-1>-<process start ms>-<n>`.
 - Checked by eye against one-frame-per-second sheets: `people-detection.mp4` gave 4 visits / 8 events, `one-by-one-person-detection.mp4` gave 6 visits / 12 events, matching the footage. These are easy clips (fixed camera, clear gaps between visits).
 
-## 8. Storage and delivery [storage Decided, delivery Proposed]
+## 8. Storage and delivery [Decided]
 
 ```sql
 CREATE TABLE events (
@@ -176,11 +176,14 @@ CREATE TABLE events (
 - `scripts/kill_test.py`: 20 SIGKILLs at random moments (seed 1, commit `0251840`) gave 36 logged and 36 stored events, 0 missing, 0 duplicates, integrity ok. This does not cover power loss, a kill between the decision and the commit, or delivery.
 - After a kill during a visit, the new process emits a new `enter`, so the old `enter` never gets an `exit`.
 - No retention or size limit yet (T7).
-- MQTT topic: `edge/<device_id>/events`, QoS 1
-- Payload: `{"event_id","type","ts_ms","persons","score"}`
-- Set `sent_at_ms` **only after the broker's PUBACK**. Resend unsent events in `seq` order.
-- QoS 1 can duplicate. The receiver filters by `event_id`.
-- Delete old sent events so the disk does not grow without bound. Also decide a cap for unsent events and what happens beyond it.
+- MQTT topics: `edge/<device_id>/events` and `edge/<device_id>/ack`, QoS 1. `device_id` is limited to letters, digits, `-` and `_`.
+- Payload: `{"event_id","type","ts_ms","persons","score"}` (`src/message.{hpp,cpp}`).
+- `src/publisher.{hpp,cpp}` sends one unsent event at a time, oldest first, on its own thread and database connection. It sets `sent_at_ms` **only when the receiver acknowledges that it stored the event**; a broker PUBACK is not enough, because the broker drops messages nobody is subscribed to. Without an acknowledgement within 5 s it sends again.
+- `src/receiver.cpp` stores each `event_id` once and acknowledges every copy.
+- Backlog limit `MAX_UNSENT` (default 10000): the oldest unsent events are dropped and counted in the `dropped` table. The newest 10000 delivered events are kept.
+- `MQTT_HOST` empty disables sending.
+- The broker has no authentication or TLS and publishes no port on the host. This is acceptable only on the local virtual network.
+- `scripts/outage_test.py` (commit `9f4bb55`): 600 s uplink cut, 3 SIGKILLs, receiver down 30 s more: 106 stored, 106 received, 0 lost, 0 stored twice, longest delay 695 s. One run.
 
 ## 9. Measurement and fault injection [Proposed]
 
@@ -210,9 +213,9 @@ Work from the top. Put your name under `Owner` before starting.
 | T4 | Latency p50/p95 measurement | `src/`, `scripts/`, `results/` | CSV for result 2 | Claude Code | Measured for detection only; rerun after event logic |
 | T5 | INT8 conversion and comparison | `tools/quantize/` | Table for result 1 | | Open |
 | T6 | SQLite storage | `src/store.*` | Stored events survive a forced kill | Claude Code | Done |
-| T7 | MQTT publish and retry | `src/publisher.*`, `docker-compose.yml` | Everything arrives after the broker goes down and comes back | | After T6 |
-| T8 | Receiver + simple dashboard | `dashboard/` | Removes duplicates, lists events | | Can run alongside T7 |
-| T9 | Fault injection scripts | `scripts/`, `results/` | Result 3 | | After T7, T8 |
+| T7 | MQTT publish and retry | `src/publisher.*`, `docker-compose.yml` | Everything arrives after the broker goes down and comes back | Claude Code | Done |
+| T8 | Receiver + simple dashboard | `dashboard/` | Removes duplicates, lists events | | Receiver done; dashboard open |
+| T9 | Fault injection scripts | `scripts/`, `results/` | Result 3 | Claude Code | Outage + kill test done; packet loss with `tc netem` open |
 | T10 | 72-hour test | `scripts/`, `results/` | Result 4 | | Last |
 | T11 | Crash-point injection | `src/`, `scripts/` | The process is killed at named points (before commit, after publish, before marking sent) in repeated automated runs | | After T7 |
 | T12 | Device health and fleet view | `dashboard/`, `docker-compose.yml` | Several virtual devices show up with status; a dead one is detected | | After T8 |
@@ -245,4 +248,6 @@ Code rules: manage C/C++ resources with RAII, no warnings under `-Wall -Wextra`,
 |---|---|---|
 | 2026-12-21 | Use FFmpeg libraries directly instead of OpenCV | Direct control over timeouts and reconnection |
 | 2026-12-21 | Use QEMU to check amd64 compatibility | The development machine is ARM64 |
+| 2026-12-21 | Full backlog drops the oldest unsent event (owner's choice) | Simple to verify; recent state matters most after recovery. An intrusion-alarm use might prefer keeping the oldest |
+| 2026-12-21 | Delivery is confirmed by the receiver, not by broker PUBACK | A receiver that is down must not lose events |
 | 2026-12-21 | SQLite `synchronous=FULL` | Few writes; an event must survive once logged |

@@ -23,7 +23,7 @@ flowchart LR
     S -->|MQTT| M[Mosquitto] --> U[Dashboard]
 ```
 
-Implemented so far: `fake camera → receive → person detection (FP32) → enter/exit events → SQLite` (not yet sent anywhere).
+Implemented so far: `fake camera → receive → person detection (FP32) → enter/exit events → SQLite → MQTT → receiver` (no dashboard yet).
 Reception and inference run on separate threads, and old frames are dropped when inference falls behind. Set `PIPELINE=single` to compare with a single thread.
 
 | Real equipment | Substitute |
@@ -74,7 +74,7 @@ Only measured values are filled in.
 |---|---|---|---|
 | 1 | Optimization | FP32 vs INT8: speed, memory, accuracy | Not measured |
 | 2 | Real-time behavior | Single vs multi-thread latency p50/p95 | [Measured, detection only](#result-2-latency) |
-| 3 | Failure recovery | Lost and duplicated events after a 10-minute outage and forced kills | Not measured |
+| 3 | Failure recovery | Lost and duplicated events after a 10-minute outage and forced kills | [106 events, 0 lost, 0 duplicated](#result-3-outage) (one run) |
 | 4 | Stability | Memory growth and restart count over 72 hours | Not measured |
 
 ### Result 2: latency
@@ -93,6 +93,19 @@ From when a frame was due until **detection** finished (event logic is not imple
 - With no added delay the two pipelines perform the same. The 100 ms delay is artificial, to stand in for a slower device.
 - Single-thread backlog keeps growing, so its figures depend on the 30 s run length.
 - Raw data: [results/latency/20261221-173057-8f23e2d-sample](results/latency/20261221-173057-8f23e2d-sample)
+
+### Result 3: outage
+
+10-minute uplink cut with 3 forced kills (SIGKILL) of the edge program during it; the receiver stayed down for a further 30 s after the link returned.
+
+| Events stored on the edge | Received | Lost | Stored twice | Longest delivery delay |
+|---|---|---|---|---|
+| 106 | 106 | 0 | 0 | 695 s |
+
+- One run, commit `9f4bb55`, Apple M5, **not verified on real hardware**. Raw result: [results/outage/20261221-222547-9f4bb55.json](results/outage/20261221-222547-9f4bb55.json)
+- "Lost" means stored on the edge but never received. Events that would have happened while the program was restarting, or a kill between the decision and the commit, are not counted.
+- Not covered: packet loss, broker restart, power loss, a full disk.
+- Reproduce with `./scripts/outage_test.py`.
 
 ## Plan
 
