@@ -7,6 +7,10 @@ A virtual edge AI camera: a C++ video analytics system that **does not lose even
 > Person detection was checked by eye on two sample videos. Not checked: amd64, long runs, detection accuracy on a labeled set.
 > **Not verified on real hardware:** everything runs in a virtual environment on a laptop.
 
+## Direction
+
+Planned, not built yet: grow from a single camera program into a system that deploys and operates several edge devices (verified event delivery under injected faults, fleet health monitoring, remote model and config updates with rollback). Details are in [docs/SPEC.md](docs/SPEC.md).
+
 ## Architecture
 
 ```mermaid

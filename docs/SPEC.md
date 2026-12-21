@@ -18,6 +18,19 @@ Four results that must be produced:
 3. After a 10-minute outage and forced process kills: lost and duplicated events
 4. 72-hour run: memory growth and restart count
 
+### Extended goal: operate a fleet of edge devices [Proposed]
+
+The target is AIoT work, so the project should grow from one camera program into **a system that deploys and operates edge devices**. The code so far is the device side. The four results above still come first.
+
+| Priority | Addition | Done when |
+|---|---|---|
+| 1 | Delivery and loss verification (T7–T9, T11) | A fault matrix states, per scenario, how many events were lost or duplicated |
+| 2 | Fleet management (T12, T13) | Several virtual devices report health; config and model can be updated remotely and rolled back |
+| 3 | On-device performance (T5, T14) | INT8 comparison; several cameras on 2 CPUs with a stated degradation policy |
+| 4 | One run on a real ARM board | The same scripts run on hardware |
+
+Candidate headline, filled in only with measured values: "Handled __ cameras on a 2-CPU device; __ events lost under the defined conditions across __ injected faults."
+
 ## 2. Rules [Decided]
 
 - Results contain **only measured values**. No estimates or expectations.
@@ -201,6 +214,12 @@ Work from the top. Put your name under `Owner` before starting.
 | T8 | Receiver + simple dashboard | `dashboard/` | Removes duplicates, lists events | | Can run alongside T7 |
 | T9 | Fault injection scripts | `scripts/`, `results/` | Result 3 | | After T7, T8 |
 | T10 | 72-hour test | `scripts/`, `results/` | Result 4 | | Last |
+| T11 | Crash-point injection | `src/`, `scripts/` | The process is killed at named points (before commit, after publish, before marking sent) in repeated automated runs | | After T7 |
+| T12 | Device health and fleet view | `dashboard/`, `docker-compose.yml` | Several virtual devices show up with status; a dead one is detected | | After T8 |
+| T13 | Remote config and model update with rollback | `src/`, `dashboard/` | A bad update is rolled back automatically | | After T12 |
+| T14 | Several cameras on one device | `src/` | Per-camera drop policy, measured with 1, 2, 4 and 8 streams | | After T9 |
+
+Order: T7, T8, T9, T11, then T12, T13, then T5, T14. T10 runs last on the finished system.
 
 Several tasks touch `src/main.cpp` and `docker-compose.yml`, so **only one task edits them at a time**.
 
@@ -216,6 +235,7 @@ git worktree add ../edge-cam-T5 -b feat/T5-int8
 
 - When finishing: check the container build and run, and list **what was verified and what was not** in the PR.
 - Where possible, the other agent reviews the PR.
+- Design decisions belong to the project owner: an agent lays out the options and trade-offs, the owner chooses, and §12 records why.
 
 Code rules: manage C/C++ resources with RAII, no warnings under `-Wall -Wextra`, comments and documentation in English, pin dependency and model versions.
 
