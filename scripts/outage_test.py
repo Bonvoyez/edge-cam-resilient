@@ -35,7 +35,7 @@ def rows(service, name, tmp):
     os.mkdir(target)
     compose("cp", f"{service}:/data/.", target)
     db = sqlite3.connect(os.path.join(target, name))
-    found = db.execute("SELECT event_id, sent_at_ms FROM events").fetchall()
+    found = db.execute("SELECT event_id, sent_at_ms, ts_ms FROM events").fetchall()
     dropped = db.execute("SELECT count FROM dropped").fetchone()[0]
     db.close()
     return found, dropped
@@ -107,6 +107,9 @@ def main():
         "duplicate_deliveries_ignored": sum(1 for line in log.splitlines()
                                             if line.endswith("new=0")),
         "duplicates_stored": len(received) - len(got),
+        # Shows the outage really happened: events made during it arrive late.
+        "max_delivery_delay_s": round(
+            max((r[1] - r[2] for r in edge if r[1] is not None), default=0) / 1000, 1),
         "real_hardware": False,
     }
     out = ROOT / "results" / "outage"
