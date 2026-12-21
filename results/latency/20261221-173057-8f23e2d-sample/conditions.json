@@ -1,0 +1,11 @@
+{
+  "commit": "8f23e2d",
+  "uncommitted_changes": false,
+  "host_cpu": "Apple M5",
+  "limits": "cpus=2 mem=512m",
+  "input": "media/sample.mp4",
+  "input_sha256": "18ffe8672d741e3e29c9d891d22c59d453720b086c25b35c88b393d55f92f693",
+  "seconds": 30,
+  "warmup_s": 10,
+  "real_hardware": false
+}

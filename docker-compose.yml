@@ -17,6 +17,9 @@ services:
       INFER_DELAY_MS: ${INFER_DELAY_MS:-0}
       WARMUP_S: ${WARMUP_S:-0}
       LATENCY_CSV: ${LATENCY_CSV:-}
+      SNAPSHOT_DIR: ${SNAPSHOT_DIR:-}
+      SNAPSHOT_EVERY: ${SNAPSHOT_EVERY:-60}
+      SNAPSHOT_LIMIT: ${SNAPSHOT_LIMIT:-20}
     volumes:
       - ./results:/results
     depends_on:

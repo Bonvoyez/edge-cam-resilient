@@ -10,7 +10,7 @@ pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec libavut
 set(ORT_DIR "/opt/onnxruntime" CACHE PATH "ONNX Runtime install path")
 find_library(ORT_LIB onnxruntime PATHS ${ORT_DIR}/lib REQUIRED NO_DEFAULT_PATH)
 
-add_executable(edge src/main.cpp src/detector.cpp)
+add_executable(edge src/main.cpp src/detector.cpp src/snapshot.cpp)
 target_include_directories(edge PRIVATE ${ORT_DIR}/include)
 target_compile_options(edge PRIVATE -Wall -Wextra)
 find_package(Threads REQUIRED)

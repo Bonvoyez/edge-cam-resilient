@@ -2,6 +2,7 @@
 // Reconnects when the connection drops or stops responding.
 #include "detector.hpp"
 #include "queue.hpp"
+#include "snapshot.hpp"
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -141,8 +142,9 @@ private:
 class Processor {
 public:
     Processor(Detector& detector, Stats& stats, std::chrono::milliseconds delay,
-              std::chrono::seconds warmup, std::FILE* csv)
-        : detector_(detector), stats_(stats), delay_(delay), warmup_(warmup), csv_(csv) {}
+              std::chrono::seconds warmup, std::FILE* csv, SnapshotWriter* snapshots)
+        : detector_(detector), stats_(stats), delay_(delay), warmup_(warmup), csv_(csv),
+          snapshots_(snapshots) {}
 
     void operator()(const Item& item) {
         const auto start = Clock::now();
@@ -159,6 +161,7 @@ public:
         const double latency = latency_ms(item, end, proc_ms);
         stats_.processed(infer_ms, latency, static_cast<int>(boxes.size()),
                          boxes.empty() ? 0.0f : boxes.front().score);
+        if (snapshots_) snapshots_->maybe_save(*item.frame, item.seq, boxes);
         if (csv_ && warm) {
             std::fprintf(csv_, "%lld,%lld,%.6f,%.3f,%.3f,%.3f\n", item.session, item.seq,
                          seconds(end), latency, proc_ms, infer_ms);
@@ -184,6 +187,7 @@ private:
     const std::chrono::milliseconds delay_;
     const std::chrono::seconds warmup_;
     std::FILE* const csv_;
+    SnapshotWriter* const snapshots_;
     Clock::time_point first_{};
     long long session_ = -1;
     double base_ = 0;
@@ -302,8 +306,13 @@ int main(int argc, char** argv) {
 
     avformat_network_init();
     Stats stats;
+    std::unique_ptr<SnapshotWriter> snapshots;
+    if (const char* dir = std::getenv("SNAPSHOT_DIR"); dir && *dir) {
+        snapshots = std::make_unique<SnapshotWriter>(dir, env_int("SNAPSHOT_EVERY", 60),
+                                                     env_int("SNAPSHOT_LIMIT", 20));
+    }
     Processor process(*detector, stats, std::chrono::milliseconds(delay_ms),
-                      std::chrono::seconds(warmup_s), csv.get());
+                      std::chrono::seconds(warmup_s), csv.get(), snapshots.get());
     DropOldestQueue<Item> queue(static_cast<std::size_t>(std::max(1, queue_size)));
 
     auto run_item = [&](const Item& item) {
