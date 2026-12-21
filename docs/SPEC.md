@@ -67,11 +67,13 @@ docker compose down                # clean up
 - Receives RTSP over TCP. A read that does not finish within 5 seconds is aborted, and it reconnects 1 second later.
 - `PIPELINE=multi` (default): receive/decode and inference run on different threads. `single`: one thread (baseline). ORT uses 2 intra-op threads.
 - `QUEUE_SIZE` (default 2): when full, the oldest frame is dropped. `INFER_DELAY_MS` (default 0): simulates slow inference.
-- Log: `[edge] fps= frames= dropped= reconnects= infer_ms= lag_ms= persons= score=`
+- Log: `[edge] fps= frames= dropped= reconnects= infer_ms= latency_ms= persons= score=`
   - `fps` and `frames` count frames that **finished inference**.
-  - `lag_ms` is the window maximum of how far processing is behind the stream timeline, with the fastest moment of the connection as zero. **It is not receive-to-decision latency.**
+  - `latency_ms` is the window maximum of the time from when a frame was due (stream timestamp + smallest receive delay on this connection) until detection finished. Unread backlog in socket buffers is included; the constant camera-to-edge transport floor is not.
   - `infer_ms` is the window mean of preprocessing + inference + postprocessing. `persons` is the **highest count in a single frame** in the window.
-- Environment variables: `RTSP_URL` (required, or the first argument), `MODEL_PATH` (default `/opt/models/yolox_nano.onnx`)
+- Environment variables: `RTSP_URL` (required, or the first argument), `MODEL_PATH` (default `/opt/models/yolox_nano.onnx`), `LATENCY_CSV` (per-frame CSV path, empty = off), `WARMUP_S` (no CSV rows and no artificial delay at the start)
+- ONNX Runtime telemetry is disabled (`ORT_DISABLE_TELEMETRY=1` in the image).
+- Latency measurement: `./scripts/measure_latency.py` writes per-frame CSVs, `summary.csv` and `conditions.json` to `results/latency/<run>/`. Test-pattern runs are git-ignored.
 
 ### Model input and output [Decided]
 
@@ -92,7 +94,7 @@ docker compose down                # clean up
 
 ### Known issues
 
-- In `single` mode, backlog keeps growing when inference is slower than the frame interval (33ms). This is the intended baseline.
+- In `single` mode, backlog keeps growing when inference is slower than the frame interval (33ms). This is the intended baseline. After tens of seconds MediaMTX starts discarding frames and then disconnects the slow reader, so single-mode p50/p95 depend on the run length; always report it. `dropped` counts only the edge queue, not frames the server discarded.
 - Some of the frames that arrive in a burst right after start or reconnect are dropped.
 - If `detect()` fails, the process exits with code 1 and compose restarts it.
 - `DESCRIBE failed: 404` may appear once at startup, because the edge connects before the camera publishes. The retry resolves it.
@@ -158,7 +160,7 @@ Measurement scripts go in `scripts/`; raw results (CSV) and conditions go in `re
 | Result | Method | Definitions and cautions |
 |---|---|---|
 | FP32 vs INT8 | Repeated runs with the same video and limits | Separate inference-only speed from end-to-end. Memory is container usage. Accuracy is AP on a labeled set (e.g. the person class of COCO val2017) |
-| Latency p50/p95 | From receiving a frame to finishing the event decision | Use a monotonic clock. Report the number of dropped frames too |
+| Latency p50/p95 | From when a frame was due until the decision is done (detection only for now; add event logic after T2) | Use a monotonic clock. Report the number of dropped frames too |
 | Loss and duplicates | Compare generated `event_id`s (DB) with received ones (receiver log) | loss = generated − unique received; duplicates = total received − unique received |
 | 72 hours | Record container memory and restart count every minute | Use `caffeinate` so the Mac does not sleep. Mark the initial warm-up period separately |
 
@@ -176,7 +178,7 @@ Work from the top. Put your name under `Owner` before starting.
 | T1 | Verify detection on footage of people | `src/detector.cpp` | Results for frames with and without people are checked by eye (save images with boxes) | | Waiting (needs video) |
 | T2 | Event logic + unit tests | `src/event.*`, `tests/` | enter/exit tests pass on fake detection sequences | | Open |
 | T3 | Thread separation + drop policy | `src/main.cpp`, `src/queue.hpp` | single/multi switch, drop count logged, clean shutdown | Claude Code | Done |
-| T4 | Latency p50/p95 measurement | `src/`, `scripts/`, `results/` | CSV for result 2 | | Open |
+| T4 | Latency p50/p95 measurement | `src/`, `scripts/`, `results/` | CSV for result 2 | Claude Code | Tool done; official run needs `media/sample.mp4` |
 | T5 | INT8 conversion and comparison | `tools/quantize/` | Table for result 1 | | Open |
 | T6 | SQLite storage | `src/store.*` | Stored events survive a forced kill | | After T2 |
 | T7 | MQTT publish and retry | `src/publisher.*`, `docker-compose.yml` | Everything arrives after the broker goes down and comes back | | After T6 |
