@@ -7,6 +7,10 @@ A virtual edge AI camera: a C++ video analytics system that **does not lose even
 > Person detection was checked by eye on two sample videos. Not checked: amd64, long runs, detection accuracy on a labeled set.
 > **Not verified on real hardware:** everything runs in a virtual environment on a laptop.
 
+## Direction
+
+Planned, not built yet: grow from a single camera program into a system that deploys and operates several edge devices (verified event delivery under injected faults, fleet health monitoring, remote model and config updates with rollback). Details are in [docs/SPEC.md](docs/SPEC.md).
+
 ## Architecture
 
 ```mermaid
@@ -19,7 +23,7 @@ flowchart LR
     S -->|MQTT| M[Mosquitto] --> U[Dashboard]
 ```
 
-Implemented so far: `fake camera → receive → person detection (FP32) → enter/exit events` (events are logged, not yet stored).
+Implemented so far: `fake camera → receive → person detection (FP32) → enter/exit events → SQLite` (not yet sent anywhere).
 Reception and inference run on separate threads, and old frames are dropped when inference falls behind. Set `PIPELINE=single` to compare with a single thread.
 
 | Real equipment | Substitute |
@@ -90,16 +94,16 @@ From when a frame was due until **detection** finished (event logic is not imple
 - Single-thread backlog keeps growing, so its figures depend on the 30 s run length.
 - Raw data: [results/latency/20261221-173057-8f23e2d-sample](results/latency/20261221-173057-8f23e2d-sample)
 
-## Plan (12 weeks)
+## Plan
 
-- [x] Weeks 1–2: simplest version that receives RTSP and detects
+- [x] Stage 1: simplest version that receives RTSP and detects
   - [x] RTSP reception, FPS output
   - [x] YOLOX-Nano + ONNX Runtime C++ person detection
-- [x] Weeks 3–5: thread separation, queue, frame drop policy
-- [ ] Weeks 6–7: INT8 conversion and comparison
-- [ ] Weeks 8–9: MQTT, local storage, retransmission, automatic restart
-- [ ] Weeks 10–11: fault injection and 72-hour test
-- [ ] Week 12: documentation, architecture diagram, demo video
+- [x] Stage 2: thread separation, queue, frame drop policy
+- [ ] Stage 3: INT8 conversion and comparison
+- [ ] Stage 4: MQTT, local storage, retransmission, automatic restart
+- [ ] Stage 5: fault injection and 72-hour test
+- [ ] Stage 6: documentation, architecture diagram, demo video
 
 No face recognition, LLM chatbot or app until the four results exist. Time goes into system stability rather than model training.
 

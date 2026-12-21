@@ -4,6 +4,7 @@
 #include "event.hpp"
 #include "queue.hpp"
 #include "snapshot.hpp"
+#include "store.hpp"
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -34,7 +35,7 @@ constexpr int kInferThreads = 2;  // Matches the container CPU limit.
 constexpr int kDefaultQueueSize = 2;
 
 std::atomic<bool> g_stop{false};
-std::atomic<bool> g_failed{false};  // Inference failed. Exit non-zero so we get restarted.
+std::atomic<bool> g_failed{false};  // Inference or storage failed. Exit non-zero so we get restarted.
 void on_signal(int) { g_stop = true; }
 
 // Deadline used to interrupt blocking FFmpeg calls.
@@ -144,10 +145,11 @@ class Processor {
 public:
     Processor(Detector& detector, Stats& stats, std::chrono::milliseconds delay,
               std::chrono::seconds warmup, std::FILE* csv, SnapshotWriter* snapshots,
-              std::string device_id)
+              std::string device_id, EventStore& store)
         : detector_(detector), stats_(stats), delay_(delay), warmup_(warmup), csv_(csv),
           snapshots_(snapshots), id_prefix_(std::move(device_id) + "-" +
-                                             std::to_string(wall_ms()) + "-") {}
+                                             std::to_string(wall_ms()) + "-"),
+          store_(store) {}
 
     void operator()(const Item& item) {
         const auto start = Clock::now();
@@ -161,7 +163,7 @@ public:
         const auto received_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                                      item.received.time_since_epoch())
                                      .count();
-        for (const Event& event : events_.update(received_ms, persons, score)) log_event(event);
+        for (const Event& event : events_.update(received_ms, persons, score)) record_event(event);
         const auto end = Clock::now();
 
         const double infer_ms = std::chrono::duration<double, std::milli>(end - start).count();
@@ -183,12 +185,15 @@ private:
             .count();
     }
 
-    // Events are only logged for now; storage and delivery come in T6 and T7.
-    void log_event(const Event& event) {
-        std::printf("[edge] event id=%s%lld type=%s ts_ms=%lld persons=%d score=%.2f\n",
-                    id_prefix_.c_str(), ++event_count_,
-                    event.type == EventType::enter ? "enter" : "exit", wall_ms(), event.persons,
-                    event.score);
+    // Stores the event first; the log line therefore means "committed to disk".
+    void record_event(const Event& event) {
+        const StoredEvent stored{id_prefix_ + std::to_string(++event_count_),
+                                 event.type == EventType::enter ? "enter" : "exit", wall_ms(),
+                                 event.persons, event.score};
+        store_.insert(stored);
+        std::printf("[edge] event id=%s type=%s ts_ms=%lld persons=%d score=%.2f\n",
+                    stored.event_id.c_str(), stored.type.c_str(), stored.ts_ms, stored.persons,
+                    stored.score);
     }
 
     // Time from when the frame was due to arrive until detection finished.
@@ -213,6 +218,7 @@ private:
     const std::string id_prefix_;  // <device_id>-<start time>-
     long long event_count_ = 0;
     EventDetector events_;
+    EventStore& store_;
     Clock::time_point first_{};
     long long session_ = -1;
     double base_ = 0;
@@ -336,17 +342,26 @@ int main(int argc, char** argv) {
         snapshots = std::make_unique<SnapshotWriter>(dir, env_int("SNAPSHOT_EVERY", 60),
                                                      env_int("SNAPSHOT_LIMIT", 20));
     }
+    const char* db_path = std::getenv("DB_PATH");
+    std::unique_ptr<EventStore> store;
+    try {
+        store = std::make_unique<EventStore>(db_path && *db_path ? db_path : "/data/events.db");
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "[edge] %s\n", e.what());
+        return 1;
+    }
+
     const char* device = std::getenv("DEVICE_ID");
     Processor process(*detector, stats, std::chrono::milliseconds(delay_ms),
                       std::chrono::seconds(warmup_s), csv.get(), snapshots.get(),
-                      device && *device ? device : "edge-1");
+                      device && *device ? device : "edge-1", *store);
     DropOldestQueue<Item> queue(static_cast<std::size_t>(std::max(1, queue_size)));
 
     auto run_item = [&](const Item& item) {
         try {
             process(item);
         } catch (const std::exception& e) {
-            std::fprintf(stderr, "[edge] detection failed: %s\n", e.what());
+            std::fprintf(stderr, "[edge] processing failed: %s\n", e.what());
             g_failed = true;
             g_stop = true;
         }

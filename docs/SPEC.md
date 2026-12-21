@@ -18,6 +18,19 @@ Four results that must be produced:
 3. After a 10-minute outage and forced process kills: lost and duplicated events
 4. 72-hour run: memory growth and restart count
 
+### Extended goal: operate a fleet of edge devices [Proposed]
+
+The target is AIoT work, so the project should grow from one camera program into **a system that deploys and operates edge devices**. The code so far is the device side. The four results above still come first.
+
+| Priority | Addition | Done when |
+|---|---|---|
+| 1 | Delivery and loss verification (T7–T9, T11) | A fault matrix states, per scenario, how many events were lost or duplicated |
+| 2 | Fleet management (T12, T13) | Several virtual devices report health; config and model can be updated remotely and rolled back |
+| 3 | On-device performance (T5, T14) | INT8 comparison; several cameras on 2 CPUs with a stated degradation policy |
+| 4 | One run on a real ARM board | The same scripts run on hardware |
+
+Candidate headline, filled in only with measured values: "Handled __ cameras on a 2-CPU device; __ events lost under the defined conditions across __ injected faults."
+
 ## 2. Rules [Decided]
 
 - Results contain **only measured values**. No estimates or expectations.
@@ -56,6 +69,7 @@ docker compose down                # clean up
 |---|---|
 | `src/main.cpp` | RTSP connect/reconnect, decoding, receive and inference threads, per-second log |
 | `src/queue.hpp`, `tests/queue_test.cpp` | Drop-oldest queue and its test (run during the image build) |
+| `src/store.{hpp,cpp}`, `tests/store_test.cpp` | SQLite event log and its test |
 | `src/event.{hpp,cpp}`, `tests/event_test.cpp` | enter/exit event logic and its tests |
 | `src/snapshot.{hpp,cpp}` | Saves frames with boxes (debug) |
 | `src/detector.{hpp,cpp}` | Preprocessing, ONNX inference, output decoding, NMS |
@@ -101,7 +115,7 @@ docker compose down                # clean up
 - If `detect()` fails, the process exits with code 1 and compose restarts it.
 - `DESCRIBE failed: 404` may appear once at startup, because the edge connects before the camera publishes. The retry resolves it.
 - No status log is printed while disconnected or stalled.
-- Only the queue and the event logic have automated tests.
+- Only the queue, the event logic and the store have automated tests.
 - Heavily cut-off people (at the frame edge, or only a leg visible) were missed in 2 of 40 snapshots. The 2 s exit timeout covers short misses.
 - The fake camera stalls for under a second when the clip loops, which raises `latency_ms` from then on. Keep measurement runs shorter than the clip, and solve this before the 72-hour test.
 - `SNAPSHOT_DIR`, `SNAPSHOT_EVERY`, `SNAPSHOT_LIMIT` save frames with boxes (debug only).
@@ -139,10 +153,10 @@ One event is "a person appeared", not "a frame with a person".
 - `persons` and `score` are the highest values in the entering window (`enter`) or during the visit (`exit`).
 - No object tracking or ROI at first.
 - The logic lives in `src/event.{hpp,cpp}` and is tested without video or a model (`tests/event_test.cpp`).
-- Events are only logged for now: `[edge] event id= type= ts_ms= persons= score=`. `id` is `<DEVICE_ID, default edge-1>-<process start ms>-<n>`.
+- Each event is stored (§8), then logged: `[edge] event id= type= ts_ms= persons= score=`. `id` is `<DEVICE_ID, default edge-1>-<process start ms>-<n>`.
 - Checked by eye against one-frame-per-second sheets: `people-detection.mp4` gave 4 visits / 8 events, `one-by-one-person-detection.mp4` gave 6 visits / 12 events, matching the footage. These are easy clips (fixed camera, clear gaps between visits).
 
-## 8. Storage and delivery [Proposed]
+## 8. Storage and delivery [storage Decided, delivery Proposed]
 
 ```sql
 CREATE TABLE events (
@@ -156,7 +170,12 @@ CREATE TABLE events (
 );
 ```
 
-- WAL mode. Choose the `synchronous` setting together with the loss measurements and record it.
+- Implemented in `src/store.{hpp,cpp}`: WAL mode, `synchronous=FULL` (events are rare, so syncing every commit is affordable). The log line for an event is printed only after the commit.
+- Database path `DB_PATH` (default `/data/events.db`) on the named volume `edge-data`. `docker compose down -v` deletes it.
+- A storage failure ends the process with exit code 1; that event is lost and compose restarts the program.
+- `scripts/kill_test.py`: 20 SIGKILLs at random moments (seed 1, commit `0251840`) gave 36 logged and 36 stored events, 0 missing, 0 duplicates, integrity ok. This does not cover power loss, a kill between the decision and the commit, or delivery.
+- After a kill during a visit, the new process emits a new `enter`, so the old `enter` never gets an `exit`.
+- No retention or size limit yet (T7).
 - MQTT topic: `edge/<device_id>/events`, QoS 1
 - Payload: `{"event_id","type","ts_ms","persons","score"}`
 - Set `sent_at_ms` **only after the broker's PUBACK**. Resend unsent events in `seq` order.
@@ -190,11 +209,17 @@ Work from the top. Put your name under `Owner` before starting.
 | T3 | Thread separation + drop policy | `src/main.cpp`, `src/queue.hpp` | single/multi switch, drop count logged, clean shutdown | Claude Code | Done |
 | T4 | Latency p50/p95 measurement | `src/`, `scripts/`, `results/` | CSV for result 2 | Claude Code | Measured for detection only; rerun after event logic |
 | T5 | INT8 conversion and comparison | `tools/quantize/` | Table for result 1 | | Open |
-| T6 | SQLite storage | `src/store.*` | Stored events survive a forced kill | | Open |
+| T6 | SQLite storage | `src/store.*` | Stored events survive a forced kill | Claude Code | Done |
 | T7 | MQTT publish and retry | `src/publisher.*`, `docker-compose.yml` | Everything arrives after the broker goes down and comes back | | After T6 |
 | T8 | Receiver + simple dashboard | `dashboard/` | Removes duplicates, lists events | | Can run alongside T7 |
 | T9 | Fault injection scripts | `scripts/`, `results/` | Result 3 | | After T7, T8 |
 | T10 | 72-hour test | `scripts/`, `results/` | Result 4 | | Last |
+| T11 | Crash-point injection | `src/`, `scripts/` | The process is killed at named points (before commit, after publish, before marking sent) in repeated automated runs | | After T7 |
+| T12 | Device health and fleet view | `dashboard/`, `docker-compose.yml` | Several virtual devices show up with status; a dead one is detected | | After T8 |
+| T13 | Remote config and model update with rollback | `src/`, `dashboard/` | A bad update is rolled back automatically | | After T12 |
+| T14 | Several cameras on one device | `src/` | Per-camera drop policy, measured with 1, 2, 4 and 8 streams | | After T9 |
+
+Order: T7, T8, T9, T11, then T12, T13, then T5, T14. T10 runs last on the finished system.
 
 Several tasks touch `src/main.cpp` and `docker-compose.yml`, so **only one task edits them at a time**.
 
@@ -210,6 +235,7 @@ git worktree add ../edge-cam-T5 -b feat/T5-int8
 
 - When finishing: check the container build and run, and list **what was verified and what was not** in the PR.
 - Where possible, the other agent reviews the PR.
+- Design decisions belong to the project owner: an agent lays out the options and trade-offs, the owner chooses, and §12 records why.
 
 Code rules: manage C/C++ resources with RAII, no warnings under `-Wall -Wextra`, comments and documentation in English, pin dependency and model versions.
 
@@ -219,3 +245,4 @@ Code rules: manage C/C++ resources with RAII, no warnings under `-Wall -Wextra`,
 |---|---|---|
 | 2026-12-21 | Use FFmpeg libraries directly instead of OpenCV | Direct control over timeouts and reconnection |
 | 2026-12-21 | Use QEMU to check amd64 compatibility | The development machine is ARM64 |
+| 2026-12-21 | SQLite `synchronous=FULL` | Few writes; an event must survive once logged |
