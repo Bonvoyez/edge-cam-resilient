@@ -2,6 +2,8 @@
 // Reconnects when the connection drops or stops responding.
 #include "detector.hpp"
 #include "event.hpp"
+#include "message.hpp"
+#include "publisher.hpp"
 #include "queue.hpp"
 #include "snapshot.hpp"
 #include "store.hpp"
@@ -190,7 +192,11 @@ private:
         const StoredEvent stored{id_prefix_ + std::to_string(++event_count_),
                                  event.type == EventType::enter ? "enter" : "exit", wall_ms(),
                                  event.persons, event.score};
-        store_.insert(stored);
+        const int dropped = store_.insert(stored);
+        if (dropped > 0) {
+            std::printf("[edge] backlog full: dropped=%d dropped_total=%lld\n", dropped,
+                        store_.dropped_total());
+        }
         std::printf("[edge] event id=%s type=%s ts_ms=%lld persons=%d score=%.2f\n",
                     stored.event_id.c_str(), stored.type.c_str(), stored.ts_ms, stored.persons,
                     stored.score);
@@ -342,19 +348,31 @@ int main(int argc, char** argv) {
         snapshots = std::make_unique<SnapshotWriter>(dir, env_int("SNAPSHOT_EVERY", 60),
                                                      env_int("SNAPSHOT_LIMIT", 20));
     }
-    const char* db_path = std::getenv("DB_PATH");
+    const char* db_env = std::getenv("DB_PATH");
+    const std::string db_path = db_env && *db_env ? db_env : "/data/events.db";
+    const char* device_env = std::getenv("DEVICE_ID");
+    const std::string device = device_env && *device_env ? device_env : "edge-1";
+    if (!valid_device_id(device)) {
+        std::fprintf(stderr, "[edge] DEVICE_ID may only contain letters, digits, - and _\n");
+        return 1;
+    }
+
     std::unique_ptr<EventStore> store;
+    std::unique_ptr<Publisher> publisher;  // empty MQTT_HOST: events are stored only
     try {
-        store = std::make_unique<EventStore>(db_path && *db_path ? db_path : "/data/events.db");
+        store = std::make_unique<EventStore>(db_path, env_int("MAX_UNSENT", 10000));
+        if (const char* host = std::getenv("MQTT_HOST"); host && *host) {
+            publisher = std::make_unique<Publisher>(db_path, host, env_int("MQTT_PORT", 1883),
+                                                    device);
+        }
     } catch (const std::exception& e) {
         std::fprintf(stderr, "[edge] %s\n", e.what());
         return 1;
     }
 
-    const char* device = std::getenv("DEVICE_ID");
     Processor process(*detector, stats, std::chrono::milliseconds(delay_ms),
                       std::chrono::seconds(warmup_s), csv.get(), snapshots.get(),
-                      device && *device ? device : "edge-1", *store);
+                      device, *store);
     DropOldestQueue<Item> queue(static_cast<std::size_t>(std::max(1, queue_size)));
 
     auto run_item = [&](const Item& item) {
