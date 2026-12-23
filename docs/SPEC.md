@@ -202,7 +202,7 @@ CREATE TABLE events (
 
 - Tools in `tools/quantize/` (ONNX Runtime 1.32.0, QDQ, per-channel weights, opset raised to 13), `src/bench.cpp` and `scripts/quantize_report.py`. Result: `results/quantization/20261223-153616-c0488df.json` (commit `c0488df`).
 - 8-bit activations cost accuracy (AP 38.5 to 1.3 with min-max, 27.9 with percentile ranges). Keeping the output layers in FP32 did not help (`results/quantization/20261223-151719-897362d.json`). 16-bit activations keep accuracy (38.4) but run slower than FP32.
-- **Open decision (owner):** which model the edge runs. (A) stay on FP32, most accurate; (B) INT8 with percentile ranges, about 40% faster, 10.6 AP lower; (C) improve INT8 first, for example by keeping sensitive layers in FP32 or quantization-aware training.
+- **Decided (owner):** the edge keeps FP32. At about 11 ms per inference it is well within the frame interval of the 12 fps sample video, so there is no reason yet to give up accuracy. INT8 with percentile ranges stays an option for a slower device or more cameras (T14).
 
 ## 9. Measurement and fault injection [Proposed]
 
@@ -270,4 +270,5 @@ Code rules: manage C/C++ resources with RAII, no warnings under `-Wall -Wextra`,
 | 2026-12-21 | Full backlog drops the oldest unsent event (owner's choice) | Simple to verify; recent state matters most after recovery. An intrusion-alarm use might prefer keeping the oldest |
 | 2026-12-21 | Delivery is confirmed by the receiver, not by broker PUBACK | A receiver that is down must not lose events |
 | 2026-12-23 | Send events in batches, one acknowledgement per batch (owner's choice over one-at-a-time and several in flight) | Fewer round trips on slow links while order and simple tracking stay |
+| 2026-12-24 | Edge keeps the FP32 model (owner's choice over INT8 and further INT8 work) | INT8 was faster but lost at least 10.6 AP points in the settings tried; FP32 is fast enough for now |
 | 2026-12-21 | SQLite `synchronous=FULL` | Few writes; an event must survive once logged |

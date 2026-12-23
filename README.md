@@ -91,7 +91,7 @@ YOLOX-Nano, person AP on 4800 COCO val2017 images not used for calibration; spee
 - INT8 is about 40% faster but loses accuracy: 10.6 AP points at best in the settings tried. With 16-bit activations accuracy is kept, but it is slower than FP32. The loss comes from 8-bit activations.
 - Memory did not go down with any quantized model.
 - The percentile (99.9) was picked after trials on 400 of the evaluation images, so that row is slightly optimistic.
-- Apple M5 (ARM64), one machine, not verified on real hardware. The edge program still uses FP32. Raw result: [results/quantization/20261223-153616-c0488df.json](results/quantization/20261223-153616-c0488df.json)
+- Apple M5 (ARM64), one machine, not verified on real hardware. The edge program keeps FP32: it is fast enough for the sample video, so no accuracy is traded for speed. Raw result: [results/quantization/20261223-153616-c0488df.json](results/quantization/20261223-153616-c0488df.json)
 - Reproduce with `./scripts/quantize_report.py` (needs COCO val2017 under `media/coco/`).
 
 ### Result 2: latency
