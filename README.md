@@ -56,6 +56,15 @@ The `edge` log prints a line like this every second (format only):
 
 Runs single and multi pipelines with and without an artificial 100ms inference delay, and writes the results under `results/latency/`.
 
+## Long run (result 4)
+
+```bash
+./scripts/soak_test.py                 # 72 hours
+./scripts/soak_test.py --minutes 30    # trial
+```
+
+Records memory, restarts, disconnects and latency every minute under `results/soak/`, and at the end checks that every logged event reached the receiver. Needs `media/sample.mp4`. On macOS it runs `caffeinate`; keep the lid open and the power connected.
+
 ## Sample videos
 
 Put a clip at `media/sample.mp4` (git-ignored). Development uses `people-detection.mp4` and `one-by-one-person-detection.mp4` from [intel-iot-devkit/sample-videos](https://github.com/intel-iot-devkit/sample-videos), licensed CC BY 4.0.
