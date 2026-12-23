@@ -28,7 +28,7 @@ COPY --from=ort /opt/onnxruntime/lib/ /usr/local/lib/
 RUN ldconfig
 ADD --checksum=sha256:c789161ed43c8269fcd4e67c67eeeb4e80c622da2eb296a20bc6007bd18a0b7d --chmod=644 \
     https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_nano.onnx /opt/models/yolox_nano.onnx
-COPY --from=build /src/build/edge /src/build/receiver /src/build/crash_driver /usr/local/bin/
+COPY --from=build /src/build/edge /src/build/receiver /src/build/crash_driver /src/build/bench /usr/local/bin/
 # ONNX Runtime would otherwise try to upload telemetry to Microsoft.
 ENV ORT_DISABLE_TELEMETRY=1
 ENTRYPOINT ["edge"]

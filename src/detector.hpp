@@ -23,6 +23,8 @@ public:
     Detector& operator=(const Detector&) = delete;
 
     std::vector<Box> detect(const AVFrame& frame);
+    // Time spent inside ONNX Runtime by the last detect() call.
+    double last_inference_ms() const { return last_inference_ms_; }
 
 private:
     void preprocess(const AVFrame& frame, float& scale);
@@ -32,4 +34,5 @@ private:
     SwsContext* sws_ = nullptr;
     std::vector<unsigned char> bgr_;
     std::vector<float> input_;
+    double last_inference_ms_ = 0;
 };
