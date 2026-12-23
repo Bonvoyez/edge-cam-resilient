@@ -100,9 +100,9 @@ From when a frame was due until **detection** finished (event logic is not imple
 
 | Events stored on the edge | Received | Lost | Stored twice | Longest delivery delay |
 |---|---|---|---|---|
-| 106 | 106 | 0 | 0 | 695 s |
+| 106 | 106 | 0 | 0 | 631 s |
 
-- One run, commit `9f4bb55`, Apple M5, **not verified on real hardware**. Raw result: [results/outage/20261221-222547-9f4bb55.json](results/outage/20261221-222547-9f4bb55.json)
+- One run, commit `cb11df3`, Apple M5, **not verified on real hardware**. Raw result: [results/outage/20261223-142949-cb11df3.json](results/outage/20261223-142949-cb11df3.json)
 - "Lost" means stored on the edge but never received. Events that would have happened while the program was restarting, or a kill between the decision and the commit, are not counted.
 - Not covered: packet loss, broker restart, power loss, a full disk.
 - Reproduce with `./scripts/outage_test.py`.
@@ -115,31 +115,33 @@ The sender or receiver was made to exit at a chosen point in the code, again and
 |---|---|---|---|---|---|---|
 | before commit | 100 | 546 | 446 | 100 | 0 | 0 |
 | after commit | 100 | 546 | 546 | 0 | 0 | 0 |
-| sender, after publish | 100 | 513 | 503 | 10 | 0 | 0 |
-| sender, before marking sent | 100 | 504 | 500 | 4 | 0 | 0 |
-| receiver, before acknowledging | 67 | 300 | 300 | 0 | 0 | 0 |
+| sender, after publish | 100 | 2173 | 2164 | 9 | 0 | 0 |
+| sender, before marking sent | 100 | 2181 | 2172 | 9 | 0 | 0 |
+| receiver, before acknowledging | 67 | 1500 | 1500 | 0 | 0 | 0 |
 
 - **No committed event was lost or stored twice.** An event that is not committed yet dies with the process: the one being stored (before commit), or one another thread was storing when the sending thread crashed. The test stores an event every 5 ms, far more often than a camera would.
-- These are process crashes, not power loss. Commit `2858227`, Apple M5, not verified on real hardware. Raw result: [results/crash/20261223-132940-2858227.json](results/crash/20261223-132940-2858227.json)
+- These are process crashes, not power loss. Commit `cb11df3` (batches of 5), Apple M5, not verified on real hardware. Raw result: [results/crash/20261223-141713-cb11df3.json](results/crash/20261223-141713-cb11df3.json)
 - Reproduce with `./scripts/crash_test.py`.
 
 ### Result 3: delay and packet loss
 
 `tc netem` on what the edge sends on the uplink and on everything the broker sends. Real store, publisher and receiver, made-up events. No event was lost or stored twice in any condition.
 
-| Condition | Live p50 | Live p95 | Backlog drain |
-|---|---|---|---|
-| clean | 10 ms | 513 ms | 1046 /s |
-| delay 100±20 ms | 582 ms | 835 ms | 3.2 /s |
-| loss 1% | 272 ms | 513 ms | 997 /s |
-| loss 5% | 330 ms | 512 ms | 235 /s |
-| loss 20% | 478 ms | 3416 ms | 5.0 /s |
-| delay 100±20 ms + loss 5% | 770 ms | 1893 ms | 2.3 /s |
+Events are sent in batches of up to 50 with one acknowledgement per batch. "Before" is the earlier one-event-at-a-time sender ([result](results/netem/20261223-135315-7b0eb25.json)).
 
-- Live: 120 events, one every 500 ms; latency from creation to the receiver's acknowledgement. Backlog: 300 events stored at once.
+| Condition | Live p50 | Live p95 | Backlog drain before | Backlog drain |
+|---|---|---|---|---|
+| clean | 10 ms | 514 ms | 1046 /s | 20922 /s |
+| delay 100±20 ms | 570 ms | 806 ms | 3.2 /s | 155 /s |
+| loss 1% | 28 ms | 514 ms | 997 /s | 7743 /s |
+| loss 5% | 214 ms | 513 ms | 235 /s | 1611 /s |
+| loss 20% | 459 ms | 1397 ms | 5.0 /s | 120 /s |
+| delay 100±20 ms + loss 5% | 721 ms | 1676 ms | 2.3 /s | 96 /s |
+
+- Live: 120 events, one every 500 ms; latency from creation to the receiver's acknowledgement. Backlog: 3000 events (300 in the earlier run) stored as fast as possible.
 - The publisher checks for new events every 500 ms, which sets the clean p95.
-- It sends one event and waits for the reply, so delay limits the drain rate: at 3.2 /s a full backlog of 10000 events would take about 52 minutes (calculated, not measured).
-- One run each, commit `7b0eb25`, Apple M5, not verified on real hardware. Raw result: [results/netem/20261223-135315-7b0eb25.json](results/netem/20261223-135315-7b0eb25.json)
+- At 155 /s a full backlog of 10000 events would take about 1 minute with 100 ms delay; before, about 52 minutes (both calculated, not measured). The clean figure is limited by how fast the test stores events.
+- One run each, commit `cb11df3`, Apple M5, not verified on real hardware. Raw result: [results/netem/20261223-141040-cb11df3.json](results/netem/20261223-141040-cb11df3.json)
 - Reproduce with `./scripts/netem_test.py`.
 
 ## Plan

@@ -1,0 +1,72 @@
+{
+  "commit": "cb11df3",
+  "uncommitted_changes": false,
+  "real_hardware": false,
+  "scenarios": [
+    {
+      "point": "before_commit",
+      "crashes": 100,
+      "decided": 546,
+      "stored_on_sender": 446,
+      "received": 446,
+      "lost": 100,
+      "unexpected_received": 0,
+      "lost_after_commit": 0,
+      "duplicate_deliveries_ignored": 0,
+      "duplicates_stored": 0,
+      "seconds": 4
+    },
+    {
+      "point": "after_commit",
+      "crashes": 100,
+      "decided": 546,
+      "stored_on_sender": 546,
+      "received": 546,
+      "lost": 0,
+      "unexpected_received": 0,
+      "lost_after_commit": 0,
+      "duplicate_deliveries_ignored": 0,
+      "duplicates_stored": 0,
+      "seconds": 4
+    },
+    {
+      "point": "after_publish",
+      "crashes": 100,
+      "decided": 2173,
+      "stored_on_sender": 2164,
+      "received": 2164,
+      "lost": 9,
+      "unexpected_received": 0,
+      "lost_after_commit": 0,
+      "duplicate_deliveries_ignored": 343,
+      "duplicates_stored": 0,
+      "seconds": 16
+    },
+    {
+      "point": "before_mark_sent",
+      "crashes": 100,
+      "decided": 2181,
+      "stored_on_sender": 2172,
+      "received": 2172,
+      "lost": 9,
+      "unexpected_received": 0,
+      "lost_after_commit": 0,
+      "duplicate_deliveries_ignored": 479,
+      "duplicates_stored": 0,
+      "seconds": 16
+    },
+    {
+      "point": "receiver_before_ack",
+      "crashes": 67,
+      "decided": 1500,
+      "stored_on_sender": 1500,
+      "received": 1500,
+      "lost": 0,
+      "unexpected_received": 0,
+      "lost_after_commit": 0,
+      "duplicate_deliveries_ignored": 335,
+      "duplicates_stored": 0,
+      "seconds": 338
+    }
+  ]
+}
