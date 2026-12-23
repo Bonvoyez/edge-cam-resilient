@@ -5,13 +5,35 @@ services:
       - ./config/mediamtx.yml:/mediamtx.yml:ro
       - ./scripts/camera.sh:/camera.sh:ro
       - ./media:/media:ro
+    networks: [camera-net]
+
+  broker:
+    image: eclipse-mosquitto:2
+    volumes:
+      - ./config/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+    networks: [uplink-net]
+    restart: unless-stopped
+
+  receiver:
+    image: edge-cam-app
+    pull_policy: never  # built by the edge service; never fetch a same-named image
+    entrypoint: ["receiver"]
+    volumes:
+      - received-data:/data
+    depends_on:
+      - broker
+    networks: [uplink-net]
+    restart: unless-stopped
 
   edge:
+    image: edge-cam-app
     build:
       context: .
       dockerfile: docker/Dockerfile
     environment:
       RTSP_URL: rtsp://camera:8554/cam
+      MQTT_HOST: ${MQTT_HOST-broker}
+      MAX_UNSENT: ${MAX_UNSENT:-10000}
       PIPELINE: ${PIPELINE:-multi}
       QUEUE_SIZE: ${QUEUE_SIZE:-2}
       INFER_DELAY_MS: ${INFER_DELAY_MS:-0}
@@ -26,9 +48,17 @@ services:
       - edge-data:/data
     depends_on:
       - camera
+      - broker
+    # The camera is on site; only the uplink is cut in outage tests.
+    networks: [camera-net, uplink-net]
     cpus: 2
     mem_limit: 512m
     restart: unless-stopped
 
 volumes:
   edge-data:
+  received-data:
+
+networks:
+  camera-net:
+  uplink-net:

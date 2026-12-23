@@ -66,6 +66,21 @@ int main() {
     CHECK(rejected);
     CHECK(count(path) == 21);
 
+    CHECK(!store.insert_if_new(event(0)));
+    CHECK(store.insert_if_new(event(21)));
+    CHECK(store.unsent(2).size() == 2);
+    CHECK(store.unsent(1).front().event_id == "test-0");  // oldest first
+    store.mark_sent("test-0", 5000);
+    CHECK(store.unsent(1).front().event_id == "test-1");
+    CHECK(count(path) == 21);
+
+    // Over the limit, the oldest undelivered events go first and are counted.
+    EventStore limited(path, 5);
+    CHECK(limited.insert(event(22)) == 17);
+    CHECK(count(path) == 5);
+    CHECK(limited.unsent(1).front().event_id == "test-18");
+    CHECK(limited.dropped_total() == 17);
+
     for (const char* suffix : {"", "-wal", "-shm"}) std::remove((path + suffix).c_str());
     rmdir(dir);
     std::puts("store_test ok");

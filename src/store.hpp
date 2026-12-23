@@ -1,10 +1,12 @@
 // Durable event log in SQLite. An event is written here before anything else happens to it.
+// Each thread uses its own EventStore on the same file.
 #pragma once
 
 #include <sqlite3.h>
 
 #include <memory>
 #include <string>
+#include <vector>
 
 struct StoredEvent {
     std::string event_id;
@@ -16,12 +18,25 @@ struct StoredEvent {
 
 class EventStore {
 public:
-    // Opens or creates the database. Throws std::runtime_error on failure.
-    explicit EventStore(const std::string& path);
+    // Opens or creates the database. max_unsent limits the undelivered backlog (0 = no limit).
+    // All methods throw std::runtime_error on failure.
+    explicit EventStore(const std::string& path, int max_unsent = 0);
 
-    // Returns only after the event is committed to disk. Throws on failure,
-    // including a repeated event_id.
-    void insert(const StoredEvent& event);
+    // Returns only after the event is committed to disk. A repeated event_id is an error.
+    // When the backlog is over the limit, the oldest undelivered events are dropped and
+    // counted; the number dropped by this call is returned.
+    int insert(const StoredEvent& event);
+
+    // Like insert, but ignores an event_id that is already stored. True if it was new.
+    bool insert_if_new(const StoredEvent& event);
+
+    // Oldest undelivered events first.
+    std::vector<StoredEvent> unsent(int limit);
+
+    // Also deletes old delivered events so the database does not grow without bound.
+    void mark_sent(const std::string& event_id, long long sent_at_ms);
+
+    long long dropped_total();
 
 private:
     struct CloseDb {
@@ -30,10 +45,14 @@ private:
     struct Finalize {
         void operator()(sqlite3_stmt* s) const { sqlite3_finalize(s); }
     };
+    using Statement = std::unique_ptr<sqlite3_stmt, Finalize>;
 
-    void exec(const char* sql);
-    [[noreturn]] void fail(const char* what) const;
+    Statement prepare(const std::string& sql);
+    int add(const StoredEvent& event, const char* verb);  // returns rows inserted
+    void step_done(sqlite3_stmt* s, const char* what);
+    void exec(const std::string& sql);
+    [[noreturn]] void fail(const std::string& what) const;
 
+    const int max_unsent_;
     std::unique_ptr<sqlite3, CloseDb> db_;
-    std::unique_ptr<sqlite3_stmt, Finalize> insert_;  // declared after db_, so destroyed first
 };
