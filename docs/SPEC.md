@@ -185,6 +185,12 @@ CREATE TABLE events (
 - The broker has no authentication or TLS and publishes no port on the host. This is acceptable only on the local virtual network.
 - `scripts/outage_test.py` (commit `9f4bb55`): 600 s uplink cut, 3 SIGKILLs, receiver down 30 s more: 106 stored, 106 received, 0 lost, 0 stored twice, longest delay 695 s. One run.
 
+### Crash points [Decided]
+
+- `CRASH_AT=<name>` makes the process exit at once (`_exit(137)`) on the `CRASH_AFTER`th pass; unset, it does nothing. Names: `before_commit`, `after_commit`, `after_publish` (handed to the MQTT library, possibly not yet on the wire), `before_mark_sent`, `receiver_before_ack`.
+- `scripts/crash_test.py` with `src/crash_driver.cpp` (commit `2858227`, result `results/crash/20261223-132940-2858227.json`): no committed event lost or stored twice in 467 crashes. Uncommitted events are lost (100 of 546 at `before_commit`; 10 and 4 at the two sender points, where the storing thread was interrupted).
+- MQTT sockets and the broker use TCP_NODELAY. Without it, delivery took about 85 ms per event; with it, 2-3 ms (short local runs).
+
 ## 9. Measurement and fault injection [Proposed]
 
 Measurement scripts go in `scripts/`; raw results (CSV) and conditions go in `results/`.
@@ -217,7 +223,7 @@ Work from the top. Put your name under `Owner` before starting.
 | T8 | Receiver + simple dashboard | `dashboard/` | Removes duplicates, lists events | | Receiver done; dashboard open |
 | T9 | Fault injection scripts | `scripts/`, `results/` | Result 3 | Claude Code | Outage + kill test done; packet loss with `tc netem` open |
 | T10 | 72-hour test | `scripts/`, `results/` | Result 4 | | Last |
-| T11 | Crash-point injection | `src/`, `scripts/` | The process is killed at named points (before commit, after publish, before marking sent) in repeated automated runs | | After T7 |
+| T11 | Crash-point injection | `src/`, `scripts/` | The process is killed at named points (before commit, after publish, before marking sent) in repeated automated runs | Claude Code | Done |
 | T12 | Device health and fleet view | `dashboard/`, `docker-compose.yml` | Several virtual devices show up with status; a dead one is detected | | After T8 |
 | T13 | Remote config and model update with rollback | `src/`, `dashboard/` | A bad update is rolled back automatically | | After T12 |
 | T14 | Several cameras on one device | `src/` | Per-camera drop policy, measured with 1, 2, 4 and 8 streams | | After T9 |

@@ -23,6 +23,11 @@ add_executable(receiver src/receiver.cpp src/message.cpp src/store.cpp)
 target_compile_options(receiver PRIVATE -Wall -Wextra)
 target_link_libraries(receiver PRIVATE Threads::Threads SQLite::SQLite3 PkgConfig::MOSQUITTO)
 
+# Test tool for scripts/crash_test.py
+add_executable(crash_driver src/crash_driver.cpp src/store.cpp src/message.cpp src/publisher.cpp)
+target_compile_options(crash_driver PRIVATE -Wall -Wextra)
+target_link_libraries(crash_driver PRIVATE Threads::Threads SQLite::SQLite3 PkgConfig::MOSQUITTO)
+
 enable_testing()
 add_executable(queue_test tests/queue_test.cpp)
 target_include_directories(queue_test PRIVATE src)

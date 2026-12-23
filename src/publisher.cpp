@@ -1,5 +1,6 @@
 #include "publisher.hpp"
 
+#include "crash_point.hpp"
 #include "message.hpp"
 
 #include <chrono>
@@ -21,6 +22,8 @@ Publisher::Publisher(const std::string& db_path, const std::string& host, int po
     mosquitto_lib_init();
     client_.reset(mosquitto_new(("edge-" + device_id).c_str(), true, this));
     if (!client_) throw std::runtime_error("cannot create MQTT client");
+    // Messages are tiny and each waits for a reply; Nagle's algorithm would stall every one.
+    mosquitto_int_option(client_.get(), MOSQ_OPT_TCP_NODELAY, 1);
     mosquitto_connect_callback_set(client_.get(), on_connect);
     mosquitto_subscribe_callback_set(client_.get(), on_subscribe);
     mosquitto_disconnect_callback_set(client_.get(), on_disconnect);
@@ -70,6 +73,7 @@ void Publisher::run() {
             lock.unlock();
             mosquitto_publish(client_.get(), nullptr, events_topic_.c_str(),
                               static_cast<int>(payload.size()), payload.data(), 1, false);
+            crash_point("after_publish");
             lock.lock();
             // Without an acknowledgement the same event is sent again on the next round.
             changed_.wait_for(lock, kAckTimeout, [this] { return acked_ || !ready_ || stop_; });
@@ -77,6 +81,7 @@ void Publisher::run() {
                 lock.unlock();
                 const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
                     std::chrono::system_clock::now().time_since_epoch());
+                crash_point("before_mark_sent");
                 store_.mark_sent(event.event_id, now.count());
                 std::printf("[edge] delivered id=%s\n", event.event_id.c_str());
                 lock.lock();

@@ -1,5 +1,7 @@
 #include "store.hpp"
 
+#include "crash_point.hpp"
+
 #include <stdexcept>
 
 namespace {
@@ -43,7 +45,9 @@ int EventStore::insert(const StoredEvent& event) {
                 exec("UPDATE dropped SET count = count + " + std::to_string(dropped));
             }
         }
+        crash_point("before_commit");
         exec("COMMIT");
+        crash_point("after_commit");
         return dropped;
     } catch (...) {
         sqlite3_exec(db_.get(), "ROLLBACK", nullptr, nullptr, nullptr);
