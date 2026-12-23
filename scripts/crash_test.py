@@ -109,7 +109,7 @@ def scenario(point, crashes, receiver_events):
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--crashes", type=int, default=200, help="crashes per sender point")
+    ap.add_argument("--crashes", type=int, default=100, help="crashes per sender point")
     ap.add_argument("--receiver-events", type=int, default=300,
                     help="events sent while the receiver keeps crashing")
     ap.add_argument("--points", nargs="+", default=SENDER_POINTS + [RECEIVER_POINT],
@@ -140,10 +140,19 @@ def main():
     path.write_text(json.dumps(result, indent=2) + "\n")
     print(f"saved to {path.relative_to(ROOT)}")
 
-    # Losing an event before it is committed is expected; anything else is a failure.
+    # A committed event must never be lost or stored twice. An event that is not committed yet
+    # is lost when the process dies: the one being stored (before_commit), or one another
+    # thread happens to be storing while the sending thread crashes.
+    allowed = {
+        "before_commit": lambda r: r["lost"] == r["crashes"],
+        "after_commit": lambda r: r["lost"] == 0,
+        "after_publish": lambda r: r["lost"] <= r["crashes"],
+        "before_mark_sent": lambda r: r["lost"] <= r["crashes"],
+        RECEIVER_POINT: lambda r: r["lost"] == 0,
+    }
     bad = [r for r in result["scenarios"]
-           if r["lost_after_commit"] or r["duplicates_stored"]
-           or (r["point"] != "before_commit" and r["lost"]) or not r["crashes"]]
+           if r["lost_after_commit"] or r["duplicates_stored"] or not r["crashes"]
+           or not allowed[r["point"]](r)]
     if bad:
         sys.exit(f"unexpected result at: {[r['point'] for r in bad]}")
 

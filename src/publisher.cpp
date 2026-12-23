@@ -22,6 +22,8 @@ Publisher::Publisher(const std::string& db_path, const std::string& host, int po
     mosquitto_lib_init();
     client_.reset(mosquitto_new(("edge-" + device_id).c_str(), true, this));
     if (!client_) throw std::runtime_error("cannot create MQTT client");
+    // Messages are tiny and each waits for a reply; Nagle's algorithm would stall every one.
+    mosquitto_int_option(client_.get(), MOSQ_OPT_TCP_NODELAY, 1);
     mosquitto_connect_callback_set(client_.get(), on_connect);
     mosquitto_subscribe_callback_set(client_.get(), on_subscribe);
     mosquitto_disconnect_callback_set(client_.get(), on_disconnect);

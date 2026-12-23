@@ -62,6 +62,7 @@ int main() {
         mosquitto_lib_init();
         mosquitto* client = mosquitto_new("receiver", true, &store);
         if (!client) return 1;
+        mosquitto_int_option(client, MOSQ_OPT_TCP_NODELAY, 1);
         mosquitto_connect_callback_set(client, on_connect);
         mosquitto_message_callback_set(client, on_message);
         mosquitto_reconnect_delay_set(client, 1, 5, false);
