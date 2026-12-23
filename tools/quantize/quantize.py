@@ -5,6 +5,7 @@
   head         the last convolutions stay FP32 as well
 """
 import onnx
+from onnx import version_converter
 from onnxruntime.quantization import (CalibrationDataReader, QuantFormat, QuantType,
                                       quantize_static)
 from onnxruntime.quantization.shape_inference import quant_pre_process
@@ -43,7 +44,9 @@ def head_nodes(path, include_last_convs):
 
 
 def main():
-    quant_pre_process(SOURCE, PREPARED, skip_symbolic_shape=True)  # shapes are static
+    # Per-channel quantization needs opset 13 (the axis attribute); the released model is older.
+    onnx.save(version_converter.convert_version(onnx.load(SOURCE), 13), PREPARED)
+    quant_pre_process(PREPARED, PREPARED, skip_symbolic_shape=True)  # shapes are static
     variants = {"full": [], "head_ops": head_nodes(PREPARED, False),
                 "head": head_nodes(PREPARED, True)}
     for name, excluded in variants.items():
