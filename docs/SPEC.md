@@ -234,7 +234,7 @@ Work from the top. Put your name under `Owner` before starting.
 | T1 | Verify detection on footage of people | `src/detector.cpp` | Results for frames with and without people are checked by eye (save images with boxes) | Claude Code | Done (checked by eye, not an accuracy measurement) |
 | T2 | Event logic + unit tests | `src/event.*`, `tests/` | enter/exit tests pass on fake detection sequences | Claude Code | Done |
 | T3 | Thread separation + drop policy | `src/main.cpp`, `src/queue.hpp` | single/multi switch, drop count logged, clean shutdown | Claude Code | Done |
-| T4 | Latency p50/p95 measurement | `src/`, `scripts/`, `results/` | CSV for result 2 | Claude Code | Measured for detection only; rerun after event logic |
+| T4 | Latency p50/p95 measurement | `src/`, `scripts/`, `results/` | CSV for result 2 | Claude Code | Rerun with event logic on an amd64 cloud container; not rerun on the Mac |
 | T5 | INT8 conversion and comparison | `tools/quantize/` | Table for result 1 | Claude Code | Done |
 | T6 | SQLite storage | `src/store.*` | Stored events survive a forced kill | Claude Code | Done |
 | T7 | MQTT publish and retry | `src/publisher.*`, `docker-compose.yml` | Everything arrives after the broker goes down and comes back | Claude Code | Done |

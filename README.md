@@ -120,6 +120,15 @@ From when a frame was due until **detection** finished (event logic is not imple
 - Single-thread backlog keeps growing, so its figures depend on the 30 s run length.
 - Raw data: [results/latency/20261221-173057-8f23e2d-sample](results/latency/20261221-173057-8f23e2d-sample)
 
+Rerun with event logic, storage and sending included, on a different machine (amd64 cloud container, Intel Xeon @ 2.10GHz, 2 CPUs, 512MB), so the values are not comparable with the table above. Range over 3 runs, commit `faf5102`, [raw data](results/latency/20261223-165250-faf5102-sample).
+
+| Pipeline | Added inference delay | p50 | p95 | Frames dropped |
+|---|---|---|---|---|
+| single | none | 15.3–15.7 ms | 18.0–19.5 ms | 0 |
+| multi | none | 14.9–15.9 ms | 18.2–19.9 ms | 0 |
+| single | 100 ms | 3.65–3.67 s | 6.76–6.96 s | 0 |
+| multi | 100 ms | 241–243 ms | 280–281 ms | 80–85 of about 300 |
+
 ### Result 3: outage
 
 10-minute uplink cut with 3 forced kills (SIGKILL) of the edge program during it; the receiver stayed down for a further 30 s after the link returned.
