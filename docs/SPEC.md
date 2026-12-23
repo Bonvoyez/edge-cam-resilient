@@ -178,8 +178,8 @@ CREATE TABLE events (
 - No retention or size limit yet (T7).
 - MQTT topics: `edge/<device_id>/events` and `edge/<device_id>/ack`, QoS 1. `device_id` is limited to letters, digits, `-` and `_`.
 - Payload: `{"event_id","type","ts_ms","persons","score"}` (`src/message.{hpp,cpp}`).
-- `src/publisher.{hpp,cpp}` sends one unsent event at a time, oldest first, on its own thread and database connection. It sets `sent_at_ms` **only when the receiver acknowledges that it stored the event**; a broker PUBACK is not enough, because the broker drops messages nobody is subscribed to. Without an acknowledgement within 5 s it sends again.
-- `src/receiver.cpp` stores each `event_id` once and acknowledges every copy.
+- `src/publisher.{hpp,cpp}` sends unsent events oldest first in batches of up to `BATCH_SIZE` (default 50, one JSON object per line), one batch in flight, on its own thread and database connection. It sets `sent_at_ms` **only when the receiver acknowledges that it stored the event**; a broker PUBACK is not enough, because the broker drops messages nobody is subscribed to. Without an acknowledgement within 5 s it sends again.
+- `src/receiver.cpp` stores a batch in one transaction, each `event_id` once, then acknowledges it with the last id (also for duplicates). A batch with a malformed line is rejected whole.
 - Backlog limit `MAX_UNSENT` (default 10000): the oldest unsent events are dropped and counted in the `dropped` table. The newest 10000 delivered events are kept.
 - `MQTT_HOST` empty disables sending.
 - The broker has no authentication or TLS and publishes no port on the host. This is acceptable only on the local virtual network.
@@ -195,7 +195,7 @@ CREATE TABLE events (
 
 - `scripts/netem_test.py` runs `tc` from a helper container (`docker/netem.Dockerfile`) in the network namespace of the edge and broker, so application containers need no `NET_ADMIN`.
 - Result (commit `7b0eb25`, `results/netem/20261223-135315-7b0eb25.json`): nothing lost or stored twice; drain rate falls from about 1000 /s to 3.2 /s with 100 ms delay.
-- **Open decision (owner):** raise the drain rate over slow links. Options: (A) keep one-at-a-time, simplest and ordered; (B) allow several events in flight, faster, order and acknowledgement tracking get harder; (C) send events in batches with one acknowledgement, few round trips, payload format changes.
+- **Decided (owner):** batches with one acknowledgement (§8). Drain rate with 100 ms delay went from 3.2 /s to 155 /s (commit `cb11df3`, `results/netem/20261223-141040-cb11df3.json`). Crash test (`results/crash/20261223-141713-cb11df3.json`) and outage test (`results/outage/20261223-142949-cb11df3.json`) were rerun on the same commit.
 - Open: the 500 ms polling delay for new events.
 
 ## 9. Measurement and fault injection [Proposed]
@@ -263,4 +263,5 @@ Code rules: manage C/C++ resources with RAII, no warnings under `-Wall -Wextra`,
 | 2026-12-21 | Use QEMU to check amd64 compatibility | The development machine is ARM64 |
 | 2026-12-21 | Full backlog drops the oldest unsent event (owner's choice) | Simple to verify; recent state matters most after recovery. An intrusion-alarm use might prefer keeping the oldest |
 | 2026-12-21 | Delivery is confirmed by the receiver, not by broker PUBACK | A receiver that is down must not lose events |
+| 2026-12-23 | Send events in batches, one acknowledgement per batch (owner's choice over one-at-a-time and several in flight) | Fewer round trips on slow links while order and simple tracking stay |
 | 2026-12-21 | SQLite `synchronous=FULL` | Few writes; an event must survive once logged |

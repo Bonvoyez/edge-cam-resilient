@@ -363,7 +363,7 @@ int main(int argc, char** argv) {
         store = std::make_unique<EventStore>(db_path, env_int("MAX_UNSENT", 10000));
         if (const char* host = std::getenv("MQTT_HOST"); host && *host) {
             publisher = std::make_unique<Publisher>(db_path, host, env_int("MQTT_PORT", 1883),
-                                                    device);
+                                                    device, env_int("BATCH_SIZE", 50));
         }
     } catch (const std::exception& e) {
         std::fprintf(stderr, "[edge] %s\n", e.what());

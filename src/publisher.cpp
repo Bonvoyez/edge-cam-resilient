@@ -3,6 +3,7 @@
 #include "crash_point.hpp"
 #include "message.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <exception>
@@ -15,8 +16,9 @@ constexpr int kKeepAliveSeconds = 10;
 }  // namespace
 
 Publisher::Publisher(const std::string& db_path, const std::string& host, int port,
-                     const std::string& device_id)
+                     const std::string& device_id, int batch_size)
     : store_(db_path),
+      batch_size_(std::clamp(batch_size, 1, 500)),
       events_topic_("edge/" + device_id + "/events"),
       ack_topic_("edge/" + device_id + "/ack") {
     mosquitto_lib_init();
@@ -59,31 +61,31 @@ void Publisher::run() {
         }
         try {
             lock.unlock();
-            const auto pending = store_.unsent(1);
+            const auto pending = store_.unsent(batch_size_);
             lock.lock();
             if (pending.empty()) {
                 changed_.wait_for(lock, kIdleWait, [this] { return stop_; });
                 continue;
             }
 
-            const StoredEvent& event = pending.front();
-            waiting_for_ = event.event_id;
+            waiting_for_ = pending.back().event_id;
             acked_ = false;
-            const std::string payload = to_json(event);
+            const std::string payload = to_batch(pending);
             lock.unlock();
             mosquitto_publish(client_.get(), nullptr, events_topic_.c_str(),
                               static_cast<int>(payload.size()), payload.data(), 1, false);
             crash_point("after_publish");
             lock.lock();
-            // Without an acknowledgement the same event is sent again on the next round.
+            // Without an acknowledgement the events are sent again on the next round.
             changed_.wait_for(lock, kAckTimeout, [this] { return acked_ || !ready_ || stop_; });
             if (acked_) {
                 lock.unlock();
                 const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
                     std::chrono::system_clock::now().time_since_epoch());
                 crash_point("before_mark_sent");
-                store_.mark_sent(event.event_id, now.count());
-                std::printf("[edge] delivered id=%s\n", event.event_id.c_str());
+                store_.mark_sent(pending, now.count());
+                std::printf("[edge] delivered count=%zu last=%s\n", pending.size(),
+                            pending.back().event_id.c_str());
                 lock.lock();
             }
         } catch (const std::exception& e) {
