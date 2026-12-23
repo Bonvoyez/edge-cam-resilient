@@ -72,10 +72,27 @@ Only measured values are filled in.
 
 | # | Topic | What is measured | Result |
 |---|---|---|---|
-| 1 | Optimization | FP32 vs INT8: speed, memory, accuracy | Not measured |
+| 1 | Optimization | FP32 vs INT8: speed, memory, accuracy | Measured, see [below](#result-1-quantization) |
 | 2 | Real-time behavior | Single vs multi-thread latency p50/p95 | [Measured, detection only](#result-2-latency) |
 | 3 | Failure recovery | Lost and duplicated events after a 10-minute outage and forced kills | [106 events, 0 lost, 0 duplicated](#result-3-outage) (one run) |
 | 4 | Stability | Memory growth and restart count over 72 hours | Not measured |
+
+### Result 1: quantization
+
+YOLOX-Nano, person AP on 4800 COCO val2017 images not used for calibration; speed and memory with 2 CPUs, 512 MB and 2 threads (median of 3 runs of 500 inferences on a synthetic frame).
+
+| Model | Person AP | AP50 | Inference p50 | p95 | Peak memory | File |
+|---|---|---|---|---|---|---|
+| FP32 | 38.5 | 65.5 | 11.1 ms | 11.7 ms | 54 MB | 3.7 MB |
+| INT8, min-max ranges | 1.3 | 2.5 | 6.6 ms | 7.1 ms | 58 MB | 1.2 MB |
+| INT8, percentile ranges | 27.9 | 52.2 | 6.8 ms | 7.2 ms | 58 MB | 1.2 MB |
+| 16-bit activations, 8-bit weights | 38.4 | 65.5 | 18.5 ms | 19.0 ms | 73 MB | 1.2 MB |
+
+- INT8 is about 40% faster but loses accuracy: 10.6 AP points at best in the settings tried. With 16-bit activations accuracy is kept, but it is slower than FP32. The loss comes from 8-bit activations.
+- Memory did not go down with any quantized model.
+- The percentile (99.9) was picked after trials on 400 of the evaluation images, so that row is slightly optimistic.
+- Apple M5 (ARM64), one machine, not verified on real hardware. The edge program still uses FP32. Raw result: [results/quantization/20261223-153616-c0488df.json](results/quantization/20261223-153616-c0488df.json)
+- Reproduce with `./scripts/quantize_report.py` (needs COCO val2017 under `media/coco/`).
 
 ### Result 2: latency
 
@@ -150,7 +167,7 @@ Events are sent in batches of up to 50 with one acknowledgement per batch. "Befo
   - [x] RTSP reception, FPS output
   - [x] YOLOX-Nano + ONNX Runtime C++ person detection
 - [x] Stage 2: thread separation, queue, frame drop policy
-- [ ] Stage 3: INT8 conversion and comparison
+- [x] Stage 3: INT8 conversion and comparison
 - [ ] Stage 4: MQTT, local storage, retransmission, automatic restart
 - [ ] Stage 5: fault injection and 72-hour test
 - [ ] Stage 6: documentation, architecture diagram, demo video

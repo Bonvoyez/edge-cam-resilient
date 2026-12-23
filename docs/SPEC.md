@@ -198,6 +198,12 @@ CREATE TABLE events (
 - **Decided (owner):** batches with one acknowledgement (§8). Drain rate with 100 ms delay went from 3.2 /s to 155 /s (commit `cb11df3`, `results/netem/20261223-141040-cb11df3.json`). Crash test (`results/crash/20261223-141713-cb11df3.json`) and outage test (`results/outage/20261223-142949-cb11df3.json`) were rerun on the same commit.
 - Open: the 500 ms polling delay for new events.
 
+### Quantization [measured]
+
+- Tools in `tools/quantize/` (ONNX Runtime 1.32.0, QDQ, per-channel weights, opset raised to 13), `src/bench.cpp` and `scripts/quantize_report.py`. Result: `results/quantization/20261223-153616-c0488df.json` (commit `c0488df`).
+- 8-bit activations cost accuracy (AP 38.5 to 1.3 with min-max, 27.9 with percentile ranges). Keeping the output layers in FP32 did not help (`results/quantization/20261223-151719-897362d.json`). 16-bit activations keep accuracy (38.4) but run slower than FP32.
+- **Open decision (owner):** which model the edge runs. (A) stay on FP32, most accurate; (B) INT8 with percentile ranges, about 40% faster, 10.6 AP lower; (C) improve INT8 first, for example by keeping sensitive layers in FP32 or quantization-aware training.
+
 ## 9. Measurement and fault injection [Proposed]
 
 Measurement scripts go in `scripts/`; raw results (CSV) and conditions go in `results/`.
@@ -224,7 +230,7 @@ Work from the top. Put your name under `Owner` before starting.
 | T2 | Event logic + unit tests | `src/event.*`, `tests/` | enter/exit tests pass on fake detection sequences | Claude Code | Done |
 | T3 | Thread separation + drop policy | `src/main.cpp`, `src/queue.hpp` | single/multi switch, drop count logged, clean shutdown | Claude Code | Done |
 | T4 | Latency p50/p95 measurement | `src/`, `scripts/`, `results/` | CSV for result 2 | Claude Code | Measured for detection only; rerun after event logic |
-| T5 | INT8 conversion and comparison | `tools/quantize/` | Table for result 1 | | Open |
+| T5 | INT8 conversion and comparison | `tools/quantize/` | Table for result 1 | Claude Code | Done |
 | T6 | SQLite storage | `src/store.*` | Stored events survive a forced kill | Claude Code | Done |
 | T7 | MQTT publish and retry | `src/publisher.*`, `docker-compose.yml` | Everything arrives after the broker goes down and comes back | Claude Code | Done |
 | T8 | Receiver + simple dashboard | `dashboard/` | Removes duplicates, lists events | | Receiver done; dashboard open |
