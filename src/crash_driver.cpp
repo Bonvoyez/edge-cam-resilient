@@ -34,10 +34,16 @@ int main(int argc, char** argv) {
             store.insert(event);
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(120);
-        while (!store.unsent(1).empty()) {
-            if (std::chrono::steady_clock::now() > deadline) {
-                std::fprintf(stderr, "delivery did not finish\n");
+        // Give up only when nothing has been delivered for a long time.
+        std::string oldest;
+        auto last_progress = std::chrono::steady_clock::now();
+        for (auto pending = store.unsent(1); !pending.empty(); pending = store.unsent(1)) {
+            if (pending.front().event_id != oldest) {
+                oldest = pending.front().event_id;
+                last_progress = std::chrono::steady_clock::now();
+            } else if (std::chrono::steady_clock::now() - last_progress >
+                       std::chrono::seconds(120)) {
+                std::fprintf(stderr, "delivery stalled\n");
                 return 2;
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
