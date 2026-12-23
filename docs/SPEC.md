@@ -191,6 +191,13 @@ CREATE TABLE events (
 - `scripts/crash_test.py` with `src/crash_driver.cpp` (commit `2858227`, result `results/crash/20261223-132940-2858227.json`): no committed event lost or stored twice in 467 crashes. Uncommitted events are lost (100 of 546 at `before_commit`; 10 and 4 at the two sender points, where the storing thread was interrupted).
 - MQTT sockets and the broker use TCP_NODELAY. Without it, delivery took about 85 ms per event; with it, 2-3 ms (short local runs).
 
+### Delay and loss [measured]
+
+- `scripts/netem_test.py` runs `tc` from a helper container (`docker/netem.Dockerfile`) in the network namespace of the edge and broker, so application containers need no `NET_ADMIN`.
+- Result (commit `7b0eb25`, `results/netem/20261223-135315-7b0eb25.json`): nothing lost or stored twice; drain rate falls from about 1000 /s to 3.2 /s with 100 ms delay.
+- **Open decision (owner):** raise the drain rate over slow links. Options: (A) keep one-at-a-time, simplest and ordered; (B) allow several events in flight, faster, order and acknowledgement tracking get harder; (C) send events in batches with one acknowledgement, few round trips, payload format changes.
+- Open: the 500 ms polling delay for new events.
+
 ## 9. Measurement and fault injection [Proposed]
 
 Measurement scripts go in `scripts/`; raw results (CSV) and conditions go in `results/`.
@@ -221,7 +228,7 @@ Work from the top. Put your name under `Owner` before starting.
 | T6 | SQLite storage | `src/store.*` | Stored events survive a forced kill | Claude Code | Done |
 | T7 | MQTT publish and retry | `src/publisher.*`, `docker-compose.yml` | Everything arrives after the broker goes down and comes back | Claude Code | Done |
 | T8 | Receiver + simple dashboard | `dashboard/` | Removes duplicates, lists events | | Receiver done; dashboard open |
-| T9 | Fault injection scripts | `scripts/`, `results/` | Result 3 | Claude Code | Outage + kill test done; packet loss with `tc netem` open |
+| T9 | Fault injection scripts | `scripts/`, `results/` | Result 3 | Claude Code | Done |
 | T10 | 72-hour test | `scripts/`, `results/` | Result 4 | | Last |
 | T11 | Crash-point injection | `src/`, `scripts/` | The process is killed at named points (before commit, after publish, before marking sent) in repeated automated runs | Claude Code | Done |
 | T12 | Device health and fleet view | `dashboard/`, `docker-compose.yml` | Several virtual devices show up with status; a dead one is detected | | After T8 |

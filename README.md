@@ -123,6 +123,25 @@ The sender or receiver was made to exit at a chosen point in the code, again and
 - These are process crashes, not power loss. Commit `2858227`, Apple M5, not verified on real hardware. Raw result: [results/crash/20261223-132940-2858227.json](results/crash/20261223-132940-2858227.json)
 - Reproduce with `./scripts/crash_test.py`.
 
+### Result 3: delay and packet loss
+
+`tc netem` on what the edge sends on the uplink and on everything the broker sends. Real store, publisher and receiver, made-up events. No event was lost or stored twice in any condition.
+
+| Condition | Live p50 | Live p95 | Backlog drain |
+|---|---|---|---|
+| clean | 10 ms | 513 ms | 1046 /s |
+| delay 100±20 ms | 582 ms | 835 ms | 3.2 /s |
+| loss 1% | 272 ms | 513 ms | 997 /s |
+| loss 5% | 330 ms | 512 ms | 235 /s |
+| loss 20% | 478 ms | 3416 ms | 5.0 /s |
+| delay 100±20 ms + loss 5% | 770 ms | 1893 ms | 2.3 /s |
+
+- Live: 120 events, one every 500 ms; latency from creation to the receiver's acknowledgement. Backlog: 300 events stored at once.
+- The publisher checks for new events every 500 ms, which sets the clean p95.
+- It sends one event and waits for the reply, so delay limits the drain rate: at 3.2 /s a full backlog of 10000 events would take about 52 minutes (calculated, not measured).
+- One run each, commit `7b0eb25`, Apple M5, not verified on real hardware. Raw result: [results/netem/20261223-135315-7b0eb25.json](results/netem/20261223-135315-7b0eb25.json)
+- Reproduce with `./scripts/netem_test.py`.
+
 ## Plan
 
 - [x] Stage 1: simplest version that receives RTSP and detects

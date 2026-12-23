@@ -1,0 +1,129 @@
+{
+  "commit": "7b0eb25",
+  "uncommitted_changes": false,
+  "real_hardware": false,
+  "netem_on": "edge uplink egress and broker egress",
+  "live_interval_ms": 500,
+  "conditions": [
+    {
+      "condition": "clean",
+      "netem": "",
+      "live": {
+        "events": 120,
+        "lost": 0,
+        "stored_twice": 0,
+        "unexpected": 0,
+        "latency_p50_ms": 10,
+        "latency_p95_ms": 513,
+        "latency_max_ms": 534
+      },
+      "backlog": {
+        "events": 300,
+        "lost": 0,
+        "stored_twice": 0,
+        "unexpected": 0,
+        "delivered_per_s": 1045.5
+      }
+    },
+    {
+      "condition": "delay100ms",
+      "netem": "delay 100ms 20ms",
+      "live": {
+        "events": 120,
+        "lost": 0,
+        "stored_twice": 0,
+        "unexpected": 0,
+        "latency_p50_ms": 582,
+        "latency_p95_ms": 835,
+        "latency_max_ms": 1131
+      },
+      "backlog": {
+        "events": 300,
+        "lost": 0,
+        "stored_twice": 0,
+        "unexpected": 0,
+        "delivered_per_s": 3.2
+      }
+    },
+    {
+      "condition": "loss1",
+      "netem": "loss 1%",
+      "live": {
+        "events": 120,
+        "lost": 0,
+        "stored_twice": 0,
+        "unexpected": 0,
+        "latency_p50_ms": 272,
+        "latency_p95_ms": 513,
+        "latency_max_ms": 737
+      },
+      "backlog": {
+        "events": 300,
+        "lost": 0,
+        "stored_twice": 0,
+        "unexpected": 0,
+        "delivered_per_s": 996.7
+      }
+    },
+    {
+      "condition": "loss5",
+      "netem": "loss 5%",
+      "live": {
+        "events": 120,
+        "lost": 0,
+        "stored_twice": 0,
+        "unexpected": 0,
+        "latency_p50_ms": 330,
+        "latency_p95_ms": 512,
+        "latency_max_ms": 832
+      },
+      "backlog": {
+        "events": 300,
+        "lost": 0,
+        "stored_twice": 0,
+        "unexpected": 0,
+        "delivered_per_s": 235.4
+      }
+    },
+    {
+      "condition": "loss20",
+      "netem": "loss 20%",
+      "live": {
+        "events": 120,
+        "lost": 0,
+        "stored_twice": 0,
+        "unexpected": 0,
+        "latency_p50_ms": 478,
+        "latency_p95_ms": 3416,
+        "latency_max_ms": 6453
+      },
+      "backlog": {
+        "events": 300,
+        "lost": 0,
+        "stored_twice": 0,
+        "unexpected": 0,
+        "delivered_per_s": 5.0
+      }
+    },
+    {
+      "condition": "delay100ms-loss5",
+      "netem": "delay 100ms 20ms loss 5%",
+      "live": {
+        "events": 120,
+        "lost": 0,
+        "stored_twice": 0,
+        "unexpected": 0,
+        "latency_p50_ms": 770,
+        "latency_p95_ms": 1893,
+        "latency_max_ms": 2270
+      },
+      "backlog": {
+        "events": 300,
+        "lost": 0,
+        "stored_twice": 0,
+        "unexpected": 0,
+        "delivered_per_s": 2.3
+      }
+    }
+  ]
+}
