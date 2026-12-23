@@ -107,6 +107,22 @@ From when a frame was due until **detection** finished (event logic is not imple
 - Not covered: packet loss, broker restart, power loss, a full disk.
 - Reproduce with `./scripts/outage_test.py`.
 
+### Result 3: crashes at named points
+
+The sender or receiver was made to exit at a chosen point in the code, again and again, using the real store, publisher and receiver with made-up events (no video).
+
+| Process dies | Crashes | Decided | Received | Lost | Committed but lost | Stored twice |
+|---|---|---|---|---|---|---|
+| before commit | 100 | 546 | 446 | 100 | 0 | 0 |
+| after commit | 100 | 546 | 546 | 0 | 0 | 0 |
+| sender, after publish | 100 | 513 | 503 | 10 | 0 | 0 |
+| sender, before marking sent | 100 | 504 | 500 | 4 | 0 | 0 |
+| receiver, before acknowledging | 67 | 300 | 300 | 0 | 0 | 0 |
+
+- **No committed event was lost or stored twice.** An event that is not committed yet dies with the process: the one being stored (before commit), or one another thread was storing when the sending thread crashed. The test stores an event every 5 ms, far more often than a camera would.
+- These are process crashes, not power loss. Commit `2858227`, Apple M5, not verified on real hardware. Raw result: [results/crash/20261223-132940-2858227.json](results/crash/20261223-132940-2858227.json)
+- Reproduce with `./scripts/crash_test.py`.
+
 ## Plan
 
 - [x] Stage 1: simplest version that receives RTSP and detects
