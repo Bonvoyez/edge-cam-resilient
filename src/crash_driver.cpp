@@ -1,6 +1,7 @@
 // Test tool: feeds made-up events through the real store and publisher, without video,
 // so that crash points can be hit many times quickly.
 //   crash_driver <count>   store <count> events, then wait until all are delivered
+// DRIVER_INTERVAL_MS sets the pause between events (default 5).
 #include "crash_point.hpp"
 #include "publisher.hpp"
 #include "store.hpp"
@@ -17,6 +18,8 @@ int main(int argc, char** argv) {
     const int count = argc > 1 ? std::atoi(argv[1]) : 0;
     const char* db_env = std::getenv("DB_PATH");
     const char* host_env = std::getenv("MQTT_HOST");
+    const char* interval_env = std::getenv("DRIVER_INTERVAL_MS");
+    const std::chrono::milliseconds interval(interval_env ? std::atoi(interval_env) : 5);
     const std::string db_path = db_env && *db_env ? db_env : "/data/events.db";
     const auto now_ms = [] {
         return std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -32,7 +35,7 @@ int main(int argc, char** argv) {
             const StoredEvent event{prefix + std::to_string(i), "enter", now_ms(), 1, 0.5};
             std::printf("decided id=%s\n", event.event_id.c_str());
             store.insert(event);
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            std::this_thread::sleep_for(interval);
         }
         // Give up only when nothing has been delivered for a long time.
         std::string oldest;
