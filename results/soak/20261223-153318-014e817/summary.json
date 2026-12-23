@@ -1,0 +1,75 @@
+{
+  "samples": 30,
+  "samples_after_warmup": 26,
+  "duration_s": 1800,
+  "samples_with_errors": 0,
+  "gaps_over_2_intervals": 0,
+  "camera_restarts": 0,
+  "camera_samples_not_running": 0,
+  "camera_oom_samples": 0,
+  "broker_restarts": 0,
+  "broker_samples_not_running": 0,
+  "broker_oom_samples": 0,
+  "receiver_restarts": 0,
+  "receiver_samples_not_running": 0,
+  "receiver_oom_samples": 0,
+  "edge_restarts": 0,
+  "edge_samples_not_running": 0,
+  "edge_oom_samples": 0,
+  "edge_rss_kb": {
+    "first": 88860,
+    "last": 88860,
+    "max": 88860,
+    "slope_per_hour": 0.0
+  },
+  "edge_anon_bytes": {
+    "first": 43839488,
+    "last": 43835392,
+    "max": 43847680,
+    "slope_per_hour": -7057.7
+  },
+  "edge_threads": {
+    "first": 5,
+    "last": 5,
+    "max": 5,
+    "slope_per_hour": 0.0
+  },
+  "edge_fds": {
+    "first": 12,
+    "last": 12,
+    "max": 12,
+    "slope_per_hour": 0.0
+  },
+  "receiver_rss_kb": {
+    "first": 7452,
+    "last": 7468,
+    "max": 7468,
+    "slope_per_hour": 52.5
+  },
+  "receiver_anon_bytes": {
+    "first": 1302528,
+    "last": 1318912,
+    "max": 1327104,
+    "slope_per_hour": 53773.1
+  },
+  "receiver_threads": {
+    "first": 2,
+    "last": 2,
+    "max": 2,
+    "slope_per_hour": 0.0
+  },
+  "receiver_fds": {
+    "first": 9,
+    "last": 9,
+    "max": 9,
+    "slope_per_hour": 0.0
+  },
+  "disconnects": 1,
+  "disconnects_after_warmup": 0,
+  "backlog_drops": 0,
+  "latency_ms_max": 102,
+  "interrupted": false,
+  "events_logged": 290,
+  "events_received": 290,
+  "events_not_received": 0
+}
