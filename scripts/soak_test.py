@@ -29,9 +29,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PROJECT = "edge-soak"
 SERVICES = ["camera", "broker", "receiver", "edge"]
+# cgroup v2 (Docker Desktop) first, then v1.
 PROBE = ("grep -E '^(VmRSS|Threads):' /proc/1/status; echo Fds: $(ls /proc/1/fd | wc -l); "
-         "echo Cgroup: $(cat /sys/fs/cgroup/memory.current); "
-         "grep '^anon ' /sys/fs/cgroup/memory.stat")
+         "cd /sys/fs/cgroup; "
+         "if [ -f memory.current ]; then echo Cgroup: $(cat memory.current); "
+         "grep '^anon ' memory.stat; "
+         "else echo Cgroup: $(cat memory/memory.usage_in_bytes); "
+         "sed -n 's/^total_rss /anon /p' memory/memory.stat; fi")
 STATUS = re.compile(r"\[edge\] fps=([\d.]+) frames=\d+ dropped=(\d+) reconnects=\d+ "
                     r"infer_ms=([\d.]+) latency_ms=(\d+)")
 EVENT = re.compile(r"\[edge\] event id=(\S+) ")
@@ -156,6 +160,7 @@ def summarize(rows, warmup_s, interval):
                             "max": max(v for _, v in points),
                             "slope_per_hour": None if slope is None else round(slope, 1)}
     result["disconnects"] = sum(r.get("disconnects", 0) for r in rows)
+    result["disconnects_after_warmup"] = sum(r.get("disconnects", 0) for r in after)
     result["backlog_drops"] = sum(r.get("backlog_drops", 0) for r in rows)
     latencies = [r["latency_ms_max"] for r in after if "latency_ms_max" in r]
     result["latency_ms_max"] = max(latencies) if latencies else None
