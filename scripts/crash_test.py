@@ -53,6 +53,20 @@ def run(*args, check=True):
     return done
 
 
+def clean():
+    """Removes this test project completely.
+
+    `down` leaves containers started with `run` behind, and a leftover receiver from an
+    interrupted run would keep its database and take part in the next one.
+    """
+    ids = subprocess.run(["docker", "ps", "-aq", "--filter",
+                          "label=com.docker.compose.project=edge-crash"],
+                         capture_output=True, text=True, check=True).stdout.split()
+    if ids:
+        subprocess.run(["docker", "rm", "-f", *ids], capture_output=True, check=True)
+    run("down", "-v", "--remove-orphans")
+
+
 def rows(service, name, tmp):
     target = Path(tmp) / service
     target.mkdir()
@@ -65,7 +79,7 @@ def rows(service, name, tmp):
 
 
 def scenario(point, crashes, receiver_events):
-    run("down", "-v")
+    clean()
     run("up", "-d", "--no-deps", "broker")
     if point == RECEIVER_POINT:
         receiver = run("run", "-d", "--no-deps", "--entrypoint", "sh", "receiver", "-c",
@@ -99,6 +113,7 @@ def scenario(point, crashes, receiver_events):
         "stored_on_sender": len(stored),
         "received": len(set(received)),
         "lost": len(decided - set(received)),
+        "unexpected_received": len(set(received) - decided),  # not 0: the run was not clean
         "lost_after_commit": len(stored - set(received)),
         "duplicate_deliveries_ignored": len(re.findall(r" new=0$", receiver_log, re.M)),
         "duplicates_stored": len(received) - len(set(received)),
@@ -131,7 +146,7 @@ def main():
             result["scenarios"].append(row)
             print(json.dumps(row), flush=True)
     finally:
-        run("down", "-v", check=False)
+        clean()
 
     out = ROOT / "results" / "crash"
     out.mkdir(parents=True, exist_ok=True)
@@ -151,7 +166,8 @@ def main():
         RECEIVER_POINT: lambda r: r["lost"] == 0,
     }
     bad = [r for r in result["scenarios"]
-           if r["lost_after_commit"] or r["duplicates_stored"] or not r["crashes"]
+           if r["lost_after_commit"] or r["duplicates_stored"] or r["unexpected_received"]
+           or not r["crashes"]
            or not allowed[r["point"]](r)]
     if bad:
         sys.exit(f"unexpected result at: {[r['point'] for r in bad]}")
