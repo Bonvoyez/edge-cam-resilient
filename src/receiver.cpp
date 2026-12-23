@@ -1,4 +1,5 @@
 // Receives events from edge devices, stores each one once, then acknowledges it.
+#include "crash_point.hpp"
 #include "message.hpp"
 #include "store.hpp"
 
@@ -36,6 +37,7 @@ void on_message(mosquitto* m, void* context, const mosquitto_message* message) {
         const bool is_new = store.insert_if_new(*event);
         std::printf("[receiver] event id=%s type=%s new=%d\n", event->event_id.c_str(),
                     event->type.c_str(), is_new ? 1 : 0);
+        crash_point("receiver_before_ack");
         // Acknowledge duplicates too: the sender may have missed the first acknowledgement.
         const std::string ack_topic = topic.substr(0, slash) + "/ack";
         mosquitto_publish(m, nullptr, ack_topic.c_str(),

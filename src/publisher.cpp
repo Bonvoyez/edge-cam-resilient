@@ -1,5 +1,6 @@
 #include "publisher.hpp"
 
+#include "crash_point.hpp"
 #include "message.hpp"
 
 #include <chrono>
@@ -70,6 +71,7 @@ void Publisher::run() {
             lock.unlock();
             mosquitto_publish(client_.get(), nullptr, events_topic_.c_str(),
                               static_cast<int>(payload.size()), payload.data(), 1, false);
+            crash_point("after_publish");
             lock.lock();
             // Without an acknowledgement the same event is sent again on the next round.
             changed_.wait_for(lock, kAckTimeout, [this] { return acked_ || !ready_ || stop_; });
@@ -77,6 +79,7 @@ void Publisher::run() {
                 lock.unlock();
                 const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
                     std::chrono::system_clock::now().time_since_epoch());
+                crash_point("before_mark_sent");
                 store_.mark_sent(event.event_id, now.count());
                 std::printf("[edge] delivered id=%s\n", event.event_id.c_str());
                 lock.lock();
