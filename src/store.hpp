@@ -27,14 +27,15 @@ public:
     // counted; the number dropped by this call is returned.
     int insert(const StoredEvent& event);
 
-    // Like insert, but ignores an event_id that is already stored. True if it was new.
-    bool insert_if_new(const StoredEvent& event);
+    // Stores the events in one transaction, skipping ids that are already there.
+    // The result says, per event, whether it was new.
+    std::vector<bool> insert_new(const std::vector<StoredEvent>& events);
 
     // Oldest undelivered events first.
     std::vector<StoredEvent> unsent(int limit);
 
     // Also deletes old delivered events so the database does not grow without bound.
-    void mark_sent(const std::string& event_id, long long sent_at_ms);
+    void mark_sent(const std::vector<StoredEvent>& events, long long sent_at_ms);
 
     long long dropped_total();
 

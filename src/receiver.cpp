@@ -13,6 +13,7 @@
 #include <exception>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace {
 
@@ -27,22 +28,25 @@ void on_message(mosquitto* m, void* context, const mosquitto_message* message) {
     auto& store = *static_cast<EventStore*>(context);
     const std::string topic = message->topic;
     const auto slash = topic.rfind('/');
-    const auto event = from_json(std::string(static_cast<const char*>(message->payload),
-                                             static_cast<std::size_t>(message->payloadlen)));
-    if (!event || slash == std::string::npos) {
+    const auto events = from_batch(std::string(static_cast<const char*>(message->payload),
+                                               static_cast<std::size_t>(message->payloadlen)));
+    if (!events || slash == std::string::npos) {
         std::fprintf(stderr, "[receiver] ignored a malformed message on %s\n", topic.c_str());
         return;
     }
     try {
-        const bool is_new = store.insert_if_new(*event);
-        std::printf("[receiver] event id=%s type=%s new=%d\n", event->event_id.c_str(),
-                    event->type.c_str(), is_new ? 1 : 0);
+        const std::vector<bool> added = store.insert_new(*events);
+        for (std::size_t i = 0; i < events->size(); ++i) {
+            std::printf("[receiver] event id=%s type=%s new=%d\n", (*events)[i].event_id.c_str(),
+                        (*events)[i].type.c_str(), added[i] ? 1 : 0);
+        }
         crash_point("receiver_before_ack");
         // Acknowledge duplicates too: the sender may have missed the first acknowledgement.
+        // All events are committed, so naming the last one covers the whole batch.
         const std::string ack_topic = topic.substr(0, slash) + "/ack";
-        mosquitto_publish(m, nullptr, ack_topic.c_str(),
-                          static_cast<int>(event->event_id.size()), event->event_id.data(), 1,
-                          false);
+        const std::string& last = events->back().event_id;
+        mosquitto_publish(m, nullptr, ack_topic.c_str(), static_cast<int>(last.size()),
+                          last.data(), 1, false);
     } catch (const std::exception& e) {
         std::fprintf(stderr, "[receiver] %s\n", e.what());  // no ack, so it will be resent
     }

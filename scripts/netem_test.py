@@ -108,7 +108,7 @@ def main():
     ap.add_argument("--conditions", nargs="+", default=list(CONDITIONS), choices=list(CONDITIONS))
     ap.add_argument("--live-events", type=int, default=120)
     ap.add_argument("--live-interval-ms", type=int, default=500)
-    ap.add_argument("--backlog-events", type=int, default=300)
+    ap.add_argument("--backlog-events", type=int, default=3000)
     args = ap.parse_args()
 
     result = {
@@ -135,8 +135,9 @@ def main():
                 "live": {**live, "latency_p50_ms": percentile(latency, 50),
                          "latency_p95_ms": percentile(latency, 95),
                          "latency_max_ms": max(latency)},
+                # Events of the first batch share one time stamp, so they start the clock.
                 "backlog": {**backlog, "delivered_per_s": round(
-                    (len(times) - 1) / ((max(times) - min(times)) / 1000), 1)},
+                    sum(t > min(times) for t in times) / ((max(times) - min(times)) / 1000), 1)},
             }
             result["conditions"].append(row)
             print(json.dumps(row), flush=True)

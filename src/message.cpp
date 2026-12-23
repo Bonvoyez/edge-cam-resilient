@@ -34,3 +34,25 @@ std::optional<StoredEvent> from_json(const std::string& json) {
     event.type = type;
     return event;
 }
+
+std::string to_batch(const std::vector<StoredEvent>& events) {
+    std::string batch;
+    for (const StoredEvent& event : events) {
+        if (!batch.empty()) batch += '\n';
+        batch += to_json(event);
+    }
+    return batch;
+}
+
+std::optional<std::vector<StoredEvent>> from_batch(const std::string& batch) {
+    std::vector<StoredEvent> events;
+    std::size_t start = 0;
+    while (true) {
+        const std::size_t end = batch.find('\n', start);
+        const auto event = from_json(batch.substr(start, end - start));
+        if (!event) return std::nullopt;
+        events.push_back(*event);
+        if (end == std::string::npos) return events;
+        start = end + 1;
+    }
+}

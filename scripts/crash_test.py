@@ -90,7 +90,9 @@ def scenario(point, crashes, receiver_events):
         command = SENDER_LOOP.format(point=point, crashes=crashes)
     time.sleep(2)  # let the receiver subscribe
     started = time.monotonic()
-    sender = run("run", "--rm", "--no-deps", "-T", "--entrypoint", "sh", "edge", "-c", command)
+    # Small batches, so each run has many messages and the crash points are hit often.
+    sender = run("run", "--rm", "--no-deps", "-T", "-e", "BATCH_SIZE=5", "--entrypoint", "sh",
+                 "edge", "-c", command)
 
     if point == RECEIVER_POINT:
         logs = subprocess.run(["docker", "logs", receiver], capture_output=True, text=True)
@@ -125,7 +127,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--crashes", type=int, default=100, help="crashes per sender point")
-    ap.add_argument("--receiver-events", type=int, default=300,
+    ap.add_argument("--receiver-events", type=int, default=1500,
                     help="events sent while the receiver keeps crashing")
     ap.add_argument("--points", nargs="+", default=SENDER_POINTS + [RECEIVER_POINT],
                     choices=SENDER_POINTS + [RECEIVER_POINT])

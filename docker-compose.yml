@@ -34,6 +34,7 @@ services:
       RTSP_URL: rtsp://camera:8554/cam
       MQTT_HOST: ${MQTT_HOST-broker}
       MAX_UNSENT: ${MAX_UNSENT:-10000}
+      BATCH_SIZE: ${BATCH_SIZE:-50}
       PIPELINE: ${PIPELINE:-multi}
       QUEUE_SIZE: ${QUEUE_SIZE:-2}
       INFER_DELAY_MS: ${INFER_DELAY_MS:-0}

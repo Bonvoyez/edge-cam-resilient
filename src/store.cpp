@@ -55,8 +55,19 @@ int EventStore::insert(const StoredEvent& event) {
     }
 }
 
-bool EventStore::insert_if_new(const StoredEvent& event) {
-    return add(event, "INSERT OR IGNORE") == 1;
+std::vector<bool> EventStore::insert_new(const std::vector<StoredEvent>& events) {
+    std::vector<bool> added;
+    exec("BEGIN IMMEDIATE");
+    try {
+        for (const StoredEvent& event : events) {
+            added.push_back(add(event, "INSERT OR IGNORE") == 1);
+        }
+        exec("COMMIT");
+    } catch (...) {
+        sqlite3_exec(db_.get(), "ROLLBACK", nullptr, nullptr, nullptr);
+        throw;
+    }
+    return added;
 }
 
 int EventStore::add(const StoredEvent& event, const char* verb) {
@@ -90,13 +101,23 @@ std::vector<StoredEvent> EventStore::unsent(int limit) {
     return events;
 }
 
-void EventStore::mark_sent(const std::string& event_id, long long sent_at_ms) {
-    const Statement s = prepare("UPDATE events SET sent_at_ms = ? WHERE event_id = ?");
-    sqlite3_bind_int64(s.get(), 1, sent_at_ms);
-    sqlite3_bind_text(s.get(), 2, event_id.c_str(), -1, SQLITE_TRANSIENT);
-    step_done(s.get(), "cannot mark event sent");
-    exec("DELETE FROM events WHERE sent_at_ms IS NOT NULL AND seq <="
-         " (SELECT max(seq) FROM events) - " + std::to_string(kKeepSent));
+void EventStore::mark_sent(const std::vector<StoredEvent>& events, long long sent_at_ms) {
+    exec("BEGIN IMMEDIATE");
+    try {
+        const Statement s = prepare("UPDATE events SET sent_at_ms = ? WHERE event_id = ?");
+        for (const StoredEvent& event : events) {
+            sqlite3_reset(s.get());
+            sqlite3_bind_int64(s.get(), 1, sent_at_ms);
+            sqlite3_bind_text(s.get(), 2, event.event_id.c_str(), -1, SQLITE_TRANSIENT);
+            step_done(s.get(), "cannot mark event sent");
+        }
+        exec("DELETE FROM events WHERE sent_at_ms IS NOT NULL AND seq <="
+             " (SELECT max(seq) FROM events) - " + std::to_string(kKeepSent));
+        exec("COMMIT");
+    } catch (...) {
+        sqlite3_exec(db_.get(), "ROLLBACK", nullptr, nullptr, nullptr);
+        throw;
+    }
 }
 
 long long EventStore::dropped_total() {

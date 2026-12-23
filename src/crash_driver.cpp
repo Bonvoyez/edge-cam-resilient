@@ -1,7 +1,7 @@
 // Test tool: feeds made-up events through the real store and publisher, without video,
 // so that crash points can be hit many times quickly.
 //   crash_driver <count>   store <count> events, then wait until all are delivered
-// DRIVER_INTERVAL_MS sets the pause between events (default 5).
+// DRIVER_INTERVAL_MS sets the pause between events (default 5), BATCH_SIZE the batch (50).
 #include "crash_point.hpp"
 #include "publisher.hpp"
 #include "store.hpp"
@@ -29,7 +29,9 @@ int main(int argc, char** argv) {
 
     try {
         EventStore store(db_path);
-        Publisher publisher(db_path, host_env && *host_env ? host_env : "broker", 1883, "crash");
+        const char* batch_env = std::getenv("BATCH_SIZE");
+        Publisher publisher(db_path, host_env && *host_env ? host_env : "broker", 1883, "crash",
+                            batch_env && *batch_env ? std::atoi(batch_env) : 50);
         const std::string prefix = "crash-" + std::to_string(now_ms()) + "-";
         for (int i = 1; i <= count; ++i) {
             const StoredEvent event{prefix + std::to_string(i), "enter", now_ms(), 1, 0.5};
