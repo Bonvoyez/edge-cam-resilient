@@ -28,6 +28,12 @@ add_executable(crash_driver src/crash_driver.cpp src/store.cpp src/message.cpp s
 target_compile_options(crash_driver PRIVATE -Wall -Wextra)
 target_link_libraries(crash_driver PRIVATE Threads::Threads SQLite::SQLite3 PkgConfig::MOSQUITTO)
 
+# Speed and memory comparison of models, for scripts/quantize_report.py
+add_executable(bench src/bench.cpp src/detector.cpp)
+target_include_directories(bench PRIVATE ${ORT_DIR}/include)
+target_compile_options(bench PRIVATE -Wall -Wextra)
+target_link_libraries(bench PRIVATE PkgConfig::FFMPEG ${ORT_LIB})
+
 enable_testing()
 add_executable(queue_test tests/queue_test.cpp)
 target_include_directories(queue_test PRIVATE src)

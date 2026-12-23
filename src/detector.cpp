@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <stdexcept>
 
@@ -104,7 +105,11 @@ std::vector<Box> Detector::detect(const AVFrame& frame) {
                                                         shape.data(), shape.size());
     const char* in_names[] = {"images"};
     const char* out_names[] = {"output"};
+    const auto started = std::chrono::steady_clock::now();
     auto outputs = session_.Run(Ort::RunOptions{nullptr}, in_names, &tensor, 1, out_names, 1);
+    last_inference_ms_ = std::chrono::duration<double, std::milli>(
+                             std::chrono::steady_clock::now() - started)
+                             .count();
     const float* p = outputs[0].GetTensorData<float>();
 
     std::vector<Box> boxes;
