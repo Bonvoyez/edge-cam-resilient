@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare FP32 and INT8 YOLOX-Nano: person accuracy, speed and memory.
+"""Compare FP32 and quantized YOLOX-Nano: person accuracy, speed and memory.
 
 Needs COCO val2017 under media/coco (val2017/ and annotations/instances_val2017.json).
 Creates the INT8 models in models/ and writes results/quantization/<stamp>-<commit>.json.
@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-MODELS = ["fp32", "int8_full", "int8_head_ops", "int8_head"]
+MODELS = ["fp32", "int8_minmax", "int8_percentile", "a16w8"]
 
 
 def run(*cmd):
@@ -75,7 +75,7 @@ def main():
     path = out / f"{stamp}-{commit}.json"
     path.write_text(json.dumps({"commit": commit, "uncommitted_changes": dirty, "host_cpu": cpu,
                                 "limits": "cpus=2 mem=512m", "threads": 2,
-                                "calibration_images": 200, "real_hardware": False,
+                                "calibration_images": {"int8_minmax": 200, "int8_percentile": 64, "a16w8": 200}, "real_hardware": False,
                                 "models": rows}, indent=2) + "\n")
     print(f"saved to {path.relative_to(ROOT)}")
 
