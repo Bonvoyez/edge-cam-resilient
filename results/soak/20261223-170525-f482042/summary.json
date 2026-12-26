@@ -1,0 +1,77 @@
+{
+  "samples": 3559,
+  "samples_after_warmup": 3550,
+  "duration_s": 213541,
+  "samples_with_errors": 0,
+  "gaps_over_2_intervals": 0,
+  "camera_restarts": 0,
+  "camera_samples_not_running": 0,
+  "camera_oom_samples": 0,
+  "broker_restarts": 0,
+  "broker_samples_not_running": 0,
+  "broker_oom_samples": 0,
+  "receiver_restarts": 0,
+  "receiver_samples_not_running": 0,
+  "receiver_oom_samples": 0,
+  "edge_restarts": 0,
+  "edge_samples_not_running": 0,
+  "edge_oom_samples": 0,
+  "edge_rss_kb": {
+    "first": 83876,
+    "last": 85180,
+    "max": 85180,
+    "slope_per_hour": 17.6
+  },
+  "edge_anon_bytes": {
+    "first": 44077056,
+    "last": 45404160,
+    "max": 45416448,
+    "slope_per_hour": 18012.5
+  },
+  "edge_threads": {
+    "first": 5,
+    "last": 5,
+    "max": 5,
+    "slope_per_hour": 0.0
+  },
+  "edge_fds": {
+    "first": 12,
+    "last": 12,
+    "max": 12,
+    "slope_per_hour": 0.0
+  },
+  "receiver_rss_kb": {
+    "first": 7004,
+    "last": 9600,
+    "max": 9600,
+    "slope_per_hour": 48.5
+  },
+  "receiver_anon_bytes": {
+    "first": 1286144,
+    "last": 3944448,
+    "max": 3952640,
+    "slope_per_hour": 49711.9
+  },
+  "receiver_threads": {
+    "first": 2,
+    "last": 2,
+    "max": 2,
+    "slope_per_hour": 0.0
+  },
+  "receiver_fds": {
+    "first": 9,
+    "last": 9,
+    "max": 9,
+    "slope_per_hour": 0.0
+  },
+  "disconnects": 1,
+  "disconnects_after_warmup": 0,
+  "backlog_drops": 0,
+  "latency_ms_max": 2058,
+  "interrupted": true,
+  "interrupted_by": "container restart (cause unknown) after the last sample; events were compared afterwards from the surviving logs and volume",
+  "events_logged": 34400,
+  "events_received": 34400,
+  "events_not_received": 0,
+  "events_received_not_logged": 0
+}
