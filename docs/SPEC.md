@@ -220,6 +220,7 @@ Measurement scripts go in `scripts/`; raw results (CSV) and conditions go in `re
 
 - `scripts/soak_test.py` (default 72 h, one sample a minute) writes `samples.csv`, `conditions.json` and `summary.json` to `results/soak/<run>/`. Memory is the process RSS and anonymous memory; the first 10 minutes are left out of the memory and latency figures. Restarts are Docker's automatic restart count. It stops the camera at the end, then compares the event ids in the edge log with the receiver database. A forced restart was checked to show up in the count (2-3 minute runs, amd64).
 - 30-minute trial (commit `014e817`, `results/soak/20261223-153318-014e817`; amd64 cloud container on an Intel Xeon, not the Mac): no restarts, edge RSS 88860 kB in every sample after warm-up, one disconnect at startup only, largest per-frame latency after warm-up 102 ms, 290 events logged and 290 received. A trial of the tool, not result 4.
+- Long run (commit `f482042`, `results/soak/20261223-170525-f482042`; same kind of cloud container): stopped at 59 h 19 m of 72 by a container restart. No restarts before that, edge RSS 83,876 → 85,180 kB, receiver RSS 7,004 → 9,600 kB, no disconnects after warm-up, 34,400 events logged and 34,400 received (compared after the restart). 6 of 3,550 minutes had a frame over 500 ms (worst 2,058 ms; cause not checked). A full 72-hour run has not been done.
 - INT8 calibration data and evaluation data must not overlap. Quantizing the YOLOX output head can cost a lot of accuracy, so also compare with it excluded.
 - **The 10-minute outage cuts the edge↔broker link.** The camera is assumed to be on site. Split the compose network into `camera-net` and `uplink-net`, and cut only the uplink with `docker network disconnect`.
 - Use `tc netem` for delay and loss. It needs `NET_ADMIN` and `iproute2`. netem applies to **outgoing packets** by default, so loss on incoming video must be set on the camera side.
@@ -240,7 +241,7 @@ Work from the top. Put your name under `Owner` before starting.
 | T7 | MQTT publish and retry | `src/publisher.*`, `docker-compose.yml` | Everything arrives after the broker goes down and comes back | Claude Code | Done |
 | T8 | Receiver + simple dashboard | `dashboard/` | Removes duplicates, lists events | | Receiver done; dashboard open |
 | T9 | Fault injection scripts | `scripts/`, `results/` | Result 3 | Claude Code | Done |
-| T10 | 72-hour test | `scripts/`, `results/` | Result 4 | Claude Code | Script ready; 72-hour run not done |
+| T10 | 72-hour test | `scripts/`, `results/` | Result 4 | Claude Code | Partial run of 59 h 19 m recorded; full 72 hours not done |
 | T11 | Crash-point injection | `src/`, `scripts/` | The process is killed at named points (before commit, after publish, before marking sent) in repeated automated runs | Claude Code | Done |
 | T12 | Device health and fleet view | `dashboard/`, `docker-compose.yml` | Several virtual devices show up with status; a dead one is detected | | After T8 |
 | T13 | Remote config and model update with rollback | `src/`, `dashboard/` | A bad update is rolled back automatically | | After T12 |
