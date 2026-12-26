@@ -101,7 +101,7 @@ One run on an amd64 cloud container (Intel Xeon, 2 CPUs and 512 MB for the edge)
 | Largest frame latency per minute, median | 42 ms |
 | Minutes with a frame over 500 ms (worst 2,058 ms) | 6 of 3,550 |
 
-- Both memory figures rose early and then nearly stopped: the receiver stayed at 9.6 MB from about 36 hours, and the edge grew 56 kB in the last 23 hours.
+- Both memory figures rose early and then nearly stopped: the receiver stayed at 9.6 MB from about 36 hours, and the edge grew 16 kB in the last 23 hours.
 - The cause of the latency spikes was not checked.
 - The end-of-run comparison was made after the container restart, from the surviving logs and database, so the edge had a chance to resend anything still unsent.
 - Raw data: [results/soak/20261223-170525-f482042](results/soak/20261223-170525-f482042)
