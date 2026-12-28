@@ -56,6 +56,7 @@ void write_fleet(const FleetTracker& fleet, const std::string& path) {
                 << ", \"frame_age_ms\": " << d.report.frame_age_ms
                 << ", \"frames\": " << d.report.frames << ", \"unsent\": " << d.report.unsent
                 << ", \"rss_kb\": " << d.report.rss_kb << ", \"temp_mc\": " << d.report.temp_mc
+                << ", \"version\": " << d.report.version << ", \"rolled_back\": " << d.report.failed
                 << "}";
             separator = ",";
         }
@@ -77,6 +78,14 @@ void on_health(Receiver& receiver, const std::string& id, const std::string& pay
     if (payload == kOfflinePayload) {
         change = receiver.fleet.offline(id);
     } else if (const auto report = from_health(payload)) {
+        const auto known = receiver.fleet.devices().find(id);
+        const bool first = known == receiver.fleet.devices().end();
+        const long long version = first ? 0 : known->second.report.version;
+        const long long failed = first ? 0 : known->second.report.failed;
+        if (report->version != version || report->failed != failed) {
+            std::printf("[update] device=%s version=%lld rolled_back=%lld\n", id.c_str(),
+                        report->version, report->failed);
+        }
         change = receiver.fleet.report(id, *report, now_s());
     } else {
         std::fprintf(stderr, "[receiver] ignored a malformed health report from %s\n", id.c_str());

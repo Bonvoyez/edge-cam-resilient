@@ -13,6 +13,8 @@ struct HealthReport {
     long long unsent = -1;       // events waiting for delivery; -1 if unknown
     long long rss_kb = -1;       // -1 if unknown
     long long temp_mc = -1;      // thousandths of a degree C; -1 if there is no sensor
+    long long version = 0;       // committed config version
+    long long failed = 0;        // last version rolled back; 0 if none
 };
 
 // Payload a device leaves with the broker, published if its connection is lost.

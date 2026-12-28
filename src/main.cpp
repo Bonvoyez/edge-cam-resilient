@@ -8,6 +8,7 @@
 #include "queue.hpp"
 #include "snapshot.hpp"
 #include "store.hpp"
+#include "update.hpp"
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -39,7 +40,44 @@ constexpr int kDefaultQueueSize = 2;
 
 std::atomic<bool> g_stop{false};
 std::atomic<bool> g_failed{false};  // Inference or storage failed. Exit non-zero so we get restarted.
-void on_signal(int) { g_stop = true; }
+std::atomic<bool> g_asked_to_stop{false};
+void on_signal(int) {
+    g_asked_to_stop = true;
+    g_stop = true;
+}
+
+// Judges a new version once it has processed enough frames. The first ones are slower
+// while ONNX Runtime allocates, so they are not counted.
+class Trial {
+public:
+    Trial(UpdateState& updates, int frames, int max_infer_ms)
+        : updates_(updates), frames_(std::max(1, frames)), max_infer_ms_(max_infer_ms) {}
+
+    void frame(double infer_ms) {
+        if (!updates_.in_trial() || ++count_ <= kSkipped) return;
+        total_ms_ += infer_ms;
+        if (count_ < kSkipped + frames_) return;
+        const double mean = total_ms_ / frames_;
+        if (mean <= max_infer_ms_) {
+            updates_.commit();
+            std::printf("[edge] update committed: version=%lld mean_infer_ms=%.1f\n",
+                        updates_.current().version, mean);
+        } else {
+            updates_.roll_back();
+            std::printf("[edge] update rolled back: version=%lld too slow, mean_infer_ms=%.1f\n",
+                        updates_.failed_version(), mean);
+            g_stop = true;  // Restart with the previous version.
+        }
+    }
+
+private:
+    static constexpr int kSkipped = 5;
+    UpdateState& updates_;
+    const int frames_;
+    const int max_infer_ms_;
+    int count_ = 0;
+    double total_ms_ = 0;
+};
 
 // Deadline used to interrupt blocking FFmpeg calls.
 struct Deadline {
@@ -148,11 +186,12 @@ class Processor {
 public:
     Processor(Detector& detector, Stats& stats, std::chrono::milliseconds delay,
               std::chrono::seconds warmup, std::FILE* csv, SnapshotWriter* snapshots,
-              std::string device_id, EventStore& store, Progress& progress)
+              std::string device_id, EventStore& store, Progress& progress,
+              Trial& trial)
         : detector_(detector), stats_(stats), delay_(delay), warmup_(warmup), csv_(csv),
           snapshots_(snapshots), id_prefix_(std::move(device_id) + "-" +
                                              std::to_string(wall_ms()) + "-"),
-          store_(store), progress_(progress) {}
+          store_(store), progress_(progress), trial_(trial) {}
 
     void operator()(const Item& item) {
         const auto start = Clock::now();
@@ -175,6 +214,7 @@ public:
         const double latency = latency_ms(item, end, proc_ms);
         stats_.processed(infer_ms, latency, persons, score);
         progress_.frame_done();
+        trial_.frame(detector_.last_inference_ms());
         if (snapshots_) snapshots_->maybe_save(*item.frame, item.seq, boxes);
         if (csv_ && warm) {
             std::fprintf(csv_, "%lld,%lld,%.6f,%.3f,%.3f,%.3f\n", item.session, item.seq,
@@ -228,6 +268,7 @@ private:
     EventDetector events_;
     EventStore& store_;
     Progress& progress_;
+    Trial& trial_;
     Clock::time_point first_{};
     long long session_ = -1;
     double base_ = 0;
@@ -313,9 +354,35 @@ int main(int argc, char** argv) {
     const char* model = std::getenv("MODEL_PATH");
     if (!model) model = "/opt/models/yolox_nano.onnx";
 
+    const char* db_env = std::getenv("DB_PATH");
+    const std::string db_path = db_env && *db_env ? db_env : "/data/events.db";
+    std::unique_ptr<UpdateState> updates;
     std::unique_ptr<Detector> detector;
     try {
-        detector = std::make_unique<Detector>(model, kInferThreads);
+        const auto slash = db_path.rfind('/');
+        updates = std::make_unique<UpdateState>(
+            (slash == std::string::npos ? std::string(".") : db_path.substr(0, slash)) + "/update");
+        auto load = [&](const Config& c) {
+            return std::make_unique<Detector>(c.model.empty() ? model : c.model.c_str(),
+                                              kInferThreads, static_cast<float>(c.threshold));
+        };
+        const long long failed_before = updates->failed_version();
+        const Config config = updates->start();
+        if (updates->failed_version() != failed_before) {
+            std::printf("[edge] update rolled back: version=%lld did not finish its trial\n",
+                        updates->failed_version());
+        }
+        try {
+            detector = load(config);
+        } catch (const std::exception& e) {
+            if (!updates->in_trial()) throw;
+            updates->roll_back();
+            std::printf("[edge] update rolled back: version=%lld cannot load: %s\n",
+                        updates->failed_version(), e.what());
+            detector = load(updates->current());
+        }
+        std::printf("[edge] version=%lld%s\n", updates->in_trial() ? config.version
+                    : updates->current().version, updates->in_trial() ? " on trial" : "");
     } catch (const std::exception& e) {
         std::fprintf(stderr, "[edge] cannot load model: %s\n", e.what());
         return 1;
@@ -351,8 +418,6 @@ int main(int argc, char** argv) {
         snapshots = std::make_unique<SnapshotWriter>(dir, env_int("SNAPSHOT_EVERY", 60),
                                                      env_int("SNAPSHOT_LIMIT", 20));
     }
-    const char* db_env = std::getenv("DB_PATH");
-    const std::string db_path = db_env && *db_env ? db_env : "/data/events.db";
     const char* device_env = std::getenv("DEVICE_ID");
     const std::string device = device_env && *device_env ? device_env : "edge-1";
     if (!valid_device_id(device)) {
@@ -364,6 +429,21 @@ int main(int argc, char** argv) {
     std::unique_ptr<Publisher> publisher;  // empty MQTT_HOST: events are stored only
     Progress progress;
     std::unique_ptr<HealthReporter> health;  // declared after publisher: destroyed first
+    auto on_update = [&](const std::string& message) {
+        const auto update = parse_update(message);
+        if (!update) {
+            std::fprintf(stderr, "[edge] ignored a malformed update\n");
+            return;
+        }
+        try {
+            if (!updates->stage(*update)) return;  // Seen before, e.g. a retained message.
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "[edge] cannot save the update: %s\n", e.what());
+            return;
+        }
+        std::printf("[edge] update received: version=%lld, restarting\n", update->version);
+        g_stop = true;  // Docker starts us again with the new version on trial.
+    };
     try {
         store = std::make_unique<EventStore>(db_path, env_int("MAX_UNSENT", 10000));
         if (const char* host = std::getenv("MQTT_HOST"); host && *host) {
@@ -371,16 +451,18 @@ int main(int argc, char** argv) {
                                                     device, env_int("BATCH_SIZE", 50));
             health = std::make_unique<HealthReporter>(db_path, host, env_int("MQTT_PORT", 1883),
                                                       device, env_int("HEALTH_INTERVAL_S", 5),
-                                                      progress);
+                                                      progress, *updates, on_update);
         }
     } catch (const std::exception& e) {
         std::fprintf(stderr, "[edge] %s\n", e.what());
         return 1;
     }
 
+    Trial trial(*updates, env_int("UPDATE_TRIAL_FRAMES", 100),
+                env_int("UPDATE_MAX_INFER_MS", 200));
     Processor process(*detector, stats, std::chrono::milliseconds(delay_ms),
                       std::chrono::seconds(warmup_s), csv.get(), snapshots.get(),
-                      device, *store, progress);
+                      device, *store, progress, trial);
     DropOldestQueue<Item> queue(static_cast<std::size_t>(std::max(1, queue_size)));
 
     auto run_item = [&](const Item& item) {
@@ -420,6 +502,8 @@ int main(int argc, char** argv) {
 
     queue.close();
     if (worker.joinable()) worker.join();
+    health.reset();  // No more updates arrive after this.
+    if (g_asked_to_stop) updates->pause();
     avformat_network_deinit();
     return g_failed ? 1 : 0;
 }

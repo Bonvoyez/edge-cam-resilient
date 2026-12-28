@@ -14,7 +14,6 @@ constexpr int kValues = 85;  // cx, cy, w, h, objectness, 80 classes
 constexpr int kAnchors = 52 * 52 + 26 * 26 + 13 * 13;
 constexpr int kPersonClass = 0;
 constexpr float kPadValue = 114.0f;
-constexpr float kScoreThreshold = 0.4f;
 constexpr float kNmsIou = 0.45f;
 
 Ort::SessionOptions make_options(int threads) {
@@ -54,8 +53,9 @@ std::vector<Box> nms(std::vector<Box> boxes) {
 
 }  // namespace
 
-Detector::Detector(const std::string& model_path, int threads)
-    : env_(make_env()),
+Detector::Detector(const std::string& model_path, int threads, float score_threshold)
+    : score_threshold_(score_threshold),
+      env_(make_env()),
       session_(env_, model_path.c_str(), make_options(threads)),
       input_(3 * kSize * kSize) {
     const auto shape = session_.GetOutputTypeInfo(0).GetTensorTypeAndShapeInfo().GetShape();
@@ -118,7 +118,7 @@ std::vector<Box> Detector::detect(const AVFrame& frame) {
         for (int gy = 0; gy < grid; ++gy) {
             for (int gx = 0; gx < grid; ++gx, p += kValues) {
                 const float score = p[4] * p[5 + kPersonClass];
-                if (score < kScoreThreshold) continue;
+                if (score < score_threshold_) continue;
                 const float cx = (p[0] + gx) * stride / scale;
                 const float cy = (p[1] + gy) * stride / scale;
                 const float w = std::exp(p[2]) * stride / scale;

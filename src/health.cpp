@@ -5,14 +5,15 @@
 std::string to_health(const HealthReport& r) {
     return "h1 " + std::to_string(r.frame_age_ms) + " " + std::to_string(r.frames) + " " +
            std::to_string(r.unsent) + " " + std::to_string(r.rss_kb) + " " +
-           std::to_string(r.temp_mc);
+           std::to_string(r.temp_mc) + " " + std::to_string(r.version) + " " +
+           std::to_string(r.failed);
 }
 
 std::optional<HealthReport> from_health(const std::string& payload) {
     HealthReport r;
     int used = 0;
-    if (std::sscanf(payload.c_str(), "h1 %lld %lld %lld %lld %lld%n", &r.frame_age_ms, &r.frames,
-                    &r.unsent, &r.rss_kb, &r.temp_mc, &used) != 5 ||
+    if (std::sscanf(payload.c_str(), "h1 %lld %lld %lld %lld %lld %lld %lld%n", &r.frame_age_ms, &r.frames,
+                    &r.unsent, &r.rss_kb, &r.temp_mc, &r.version, &r.failed, &used) != 7 ||
         static_cast<std::size_t>(used) != payload.size()) {
         return std::nullopt;
     }

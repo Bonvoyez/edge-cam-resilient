@@ -31,15 +31,21 @@ long long temperature_mc() {
 
 HealthReporter::HealthReporter(const std::string& db_path, const std::string& host, int port,
                                const std::string& device_id, int interval_s,
-                               const Progress& progress)
+                               const Progress& progress, const UpdateState& updates,
+                               std::function<void(const std::string&)> on_update)
     : store_(db_path),
       topic_("edge/" + device_id + "/health"),
       interval_(std::max(1, interval_s)),
-      progress_(progress) {
-    client_.reset(mosquitto_new(("edge-" + device_id + "-health").c_str(), true, nullptr));
+      progress_(progress),
+      updates_(updates),
+      update_topic_("edge/" + device_id + "/update"),
+      on_update_(std::move(on_update)) {
+    client_.reset(mosquitto_new(("edge-" + device_id + "-health").c_str(), true, this));
     if (!client_) throw std::runtime_error("cannot create MQTT health client");
     mosquitto_will_set(client_.get(), topic_.c_str(),
                        static_cast<int>(std::strlen(kOfflinePayload)), kOfflinePayload, 1, false);
+    mosquitto_connect_callback_set(client_.get(), on_connect);
+    mosquitto_message_callback_set(client_.get(), on_message);
     mosquitto_reconnect_delay_set(client_.get(), 1, 5, false);
     mosquitto_connect_async(client_.get(), host.c_str(), port, kKeepAliveSeconds);
     if (mosquitto_loop_start(client_.get()) != MOSQ_ERR_SUCCESS) {
@@ -59,6 +65,17 @@ HealthReporter::~HealthReporter() {
     mosquitto_loop_stop(client_.get(), true);
 }
 
+void HealthReporter::on_connect(mosquitto* m, void* self, int rc) {
+    auto* reporter = static_cast<HealthReporter*>(self);
+    if (rc == 0) mosquitto_subscribe(m, nullptr, reporter->update_topic_.c_str(), 1);
+}
+
+void HealthReporter::on_message(mosquitto*, void* self, const mosquitto_message* message) {
+    static_cast<HealthReporter*>(self)->on_update_(
+        std::string(static_cast<const char*>(message->payload),
+                    static_cast<std::size_t>(message->payloadlen)));
+}
+
 void HealthReporter::run() {
     std::unique_lock<std::mutex> lock(mutex_);
     while (!stop_) {
@@ -74,6 +91,8 @@ void HealthReporter::run() {
         }
         r.rss_kb = rss_kb();
         r.temp_mc = temperature_mc();
+        r.version = updates_.current().version;
+        r.failed = updates_.failed_version();
         const std::string payload = to_health(r);
         // QoS 0: an old report has no value, so none is queued while the broker is away.
         mosquitto_publish(client_.get(), nullptr, topic_.c_str(),

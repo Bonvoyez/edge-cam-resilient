@@ -12,10 +12,11 @@
     } while (0)
 
 int main() {
-    const HealthReport r{120, 500, 3, 84000, -1};
+    const HealthReport r{120, 500, 3, 84000, -1, 4, 5};
     const auto back = from_health(to_health(r));
     CHECK(back && back->frame_age_ms == 120 && back->frames == 500 && back->unsent == 3);
     CHECK(back->rss_kb == 84000 && back->temp_mc == -1);
+    CHECK(back->version == 4 && back->failed == 5);
     CHECK(!from_health("offline"));
     CHECK(!from_health("h1 1 2 3"));
     CHECK(!from_health(to_health(r) + " extra"));
