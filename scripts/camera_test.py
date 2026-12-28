@@ -53,6 +53,8 @@ def main():
     ap.add_argument("--seconds", type=int, default=30, help="measured time per run")
     ap.add_argument("--warmup", type=int, default=10)
     ap.add_argument("--repeat", type=int, default=3)
+    ap.add_argument("--delay", type=int, default=0,
+                    help="artificial inference delay in ms, to overload the device")
     args = ap.parse_args()
 
     sample = ROOT / "media" / "sample.mp4"
@@ -66,7 +68,7 @@ def main():
     run("docker", "compose", "build", "edge")
     conditions = {"commit": commit, "uncommitted_changes": dirty, "host_cpu": host_cpu(),
                   "limits": "cpus=2 mem=512m", "seconds": args.seconds,
-                  "warmup_s": args.warmup, "queue_per_camera": 2,
+                  "warmup_s": args.warmup, "queue_per_camera": 2, "infer_delay_ms": args.delay,
                   "input_sha256": hashlib.sha256(sample.read_bytes()).hexdigest(),
                   "real_hardware": False}
     (out / "conditions.json").write_text(json.dumps(conditions, indent=2) + "\n")
@@ -78,7 +80,7 @@ def main():
                 case = f"cameras{n}-run{rep}"
                 env = dict(os.environ, RTSP_URL=",".join(["rtsp://camera:8554/cam"] * n),
                            WARMUP_S=str(args.warmup), QUEUE_SIZE="2", PIPELINE="multi",
-                           INFER_DELAY_MS="0", LATENCY_CSV=f"/results/cameras/{name}/{case}.csv")
+                           INFER_DELAY_MS=str(args.delay), LATENCY_CSV=f"/results/cameras/{name}/{case}.csv")
                 print(f"running {case} ...", flush=True)
                 run("docker", "compose", "up", "-d", "--force-recreate", env=env)
                 time.sleep(args.warmup + args.seconds)
