@@ -96,8 +96,11 @@ def main():
                           "running": 0, "rolled_back": 1, "seconds": seconds})
 
             time.sleep(10)
-            final = {name: {k: d[k] for k in ("state", "version", "rolled_back")}
+            # "ok" right after a restart does not show that frames are processed again.
+            final = {name: {k: d[k] for k in ("state", "version", "rolled_back", "frames")}
                      for name, d in fleet().items()}
+            if any(d["state"] != "ok" or d["frames"] < 30 for d in final.values()):
+                sys.exit(f"a device is not processing frames: {final}")
             edge_log = compose("logs", "--no-log-prefix", "edge", "edge-2", "edge-3")
             updates = [line for line in edge_log.splitlines() if "[edge] update" in line]
         finally:
