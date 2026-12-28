@@ -76,7 +76,8 @@ docker compose down                # clean up
 | `CMakeLists.txt` | Build (`ORT_DIR` defaults to `/opt/onnxruntime`) |
 | `docker/Dockerfile` | Fetches ORT and the model with pinned checksums, then builds |
 | `docker-compose.yml` | `camera` and `edge` services |
-| `config/mediamtx.yml`, `scripts/camera.sh` | Loop `media/sample.mp4`, or a test pattern if absent |
+| `config/mediamtx.yml`, `scripts/camera.sh` | Loop `media/sample.mp4` (encoded once at start, then looped without decoding), or a test pattern if absent |
+| `scripts/soak_test.py` | Long run: samples memory, restarts and disconnects, then compares logged and received event ids (T10) |
 
 ### Behavior [Decided]
 
@@ -104,7 +105,8 @@ docker compose down                # clean up
 | Verified | Not verified |
 |---|---|
 | linux/arm64 build and run | Detection accuracy on a labeled set |
-| Person detection, checked by eye on 40 snapshots of two sample videos | amd64 build |
+| linux/amd64 build and run (cloud container, native) | |
+| Person detection, checked by eye on 40 snapshots of two sample videos | |
 | Reconnection after stopping or pausing the camera | Long runs |
 | Latency, single vs multi, on `people-detection.mp4` | Latency including event logic |
 
@@ -117,7 +119,8 @@ docker compose down                # clean up
 - No status log is printed while disconnected or stalled.
 - Only the queue, the event logic and the store have automated tests.
 - Heavily cut-off people (at the frame edge, or only a leg visible) were missed in 2 of 40 snapshots. The 2 s exit timeout covers short misses.
-- The fake camera stalls for under a second when the clip loops, which raises `latency_ms` from then on. Keep measurement runs shorter than the clip, and solve this before the 72-hour test.
+- Fixed: the fake camera used to stall for about 0.55 s at each loop (it decoded while looping), raising `latency_ms`. It now loops already-encoded packets; a 90 s check with a 20 s clip on amd64 showed no gap over 150 ms. Latency results from before this change were measured within one pass of the clip.
+- Joining the looped stream can print `Missing reference picture` once at connect time.
 - `SNAPSHOT_DIR`, `SNAPSHOT_EVERY`, `SNAPSHOT_LIMIT` save frames with boxes (debug only).
 
 ## 5. Target architecture [Proposed]
@@ -215,6 +218,9 @@ Measurement scripts go in `scripts/`; raw results (CSV) and conditions go in `re
 | Loss and duplicates | Compare generated `event_id`s (DB) with received ones (receiver log) | loss = generated − unique received; duplicates = total received − unique received |
 | 72 hours | Record container memory and restart count every minute | Use `caffeinate` so the Mac does not sleep. Mark the initial warm-up period separately |
 
+- `scripts/soak_test.py` (default 72 h, one sample a minute) writes `samples.csv`, `conditions.json` and `summary.json` to `results/soak/<run>/`. Memory is the process RSS and anonymous memory; the first 10 minutes are left out of the memory and latency figures. Restarts are Docker's automatic restart count. It stops the camera at the end, then compares the event ids in the edge log with the receiver database. A forced restart was checked to show up in the count (2-3 minute runs, amd64).
+- 30-minute trial (commit `014e817`, `results/soak/20261223-153318-014e817`; amd64 cloud container on an Intel Xeon, not the Mac): no restarts, edge RSS 88860 kB in every sample after warm-up, one disconnect at startup only, largest per-frame latency after warm-up 102 ms, 290 events logged and 290 received. A trial of the tool, not result 4.
+- Long run (commit `f482042`, `results/soak/20261223-170525-f482042`; same kind of cloud container): stopped at 59 h 19 m of 72 by a container restart. No restarts before that, edge RSS 83,876 → 85,180 kB, receiver RSS 7,004 → 9,600 kB, no disconnects after warm-up, 34,400 events logged and 34,400 received (compared after the restart). 6 of 3,550 minutes had a frame over 500 ms (worst 2,058 ms; cause not checked). A full 72-hour run has not been done.
 - INT8 calibration data and evaluation data must not overlap. Quantizing the YOLOX output head can cost a lot of accuracy, so also compare with it excluded.
 - **The 10-minute outage cuts the edge↔broker link.** The camera is assumed to be on site. Split the compose network into `camera-net` and `uplink-net`, and cut only the uplink with `docker network disconnect`.
 - Use `tc netem` for delay and loss. It needs `NET_ADMIN` and `iproute2`. netem applies to **outgoing packets** by default, so loss on incoming video must be set on the camera side.
@@ -229,13 +235,13 @@ Work from the top. Put your name under `Owner` before starting.
 | T1 | Verify detection on footage of people | `src/detector.cpp` | Results for frames with and without people are checked by eye (save images with boxes) | Claude Code | Done (checked by eye, not an accuracy measurement) |
 | T2 | Event logic + unit tests | `src/event.*`, `tests/` | enter/exit tests pass on fake detection sequences | Claude Code | Done |
 | T3 | Thread separation + drop policy | `src/main.cpp`, `src/queue.hpp` | single/multi switch, drop count logged, clean shutdown | Claude Code | Done |
-| T4 | Latency p50/p95 measurement | `src/`, `scripts/`, `results/` | CSV for result 2 | Claude Code | Measured for detection only; rerun after event logic |
+| T4 | Latency p50/p95 measurement | `src/`, `scripts/`, `results/` | CSV for result 2 | Claude Code | Rerun with event logic on an amd64 cloud container; not rerun on the Mac |
 | T5 | INT8 conversion and comparison | `tools/quantize/` | Table for result 1 | Claude Code | Done |
 | T6 | SQLite storage | `src/store.*` | Stored events survive a forced kill | Claude Code | Done |
 | T7 | MQTT publish and retry | `src/publisher.*`, `docker-compose.yml` | Everything arrives after the broker goes down and comes back | Claude Code | Done |
 | T8 | Receiver + simple dashboard | `dashboard/` | Removes duplicates, lists events | | Receiver done; dashboard open |
 | T9 | Fault injection scripts | `scripts/`, `results/` | Result 3 | Claude Code | Done |
-| T10 | 72-hour test | `scripts/`, `results/` | Result 4 | | Last |
+| T10 | 72-hour test | `scripts/`, `results/` | Result 4 | Claude Code | Partial run of 59 h 19 m recorded; full 72 hours not done |
 | T11 | Crash-point injection | `src/`, `scripts/` | The process is killed at named points (before commit, after publish, before marking sent) in repeated automated runs | Claude Code | Done |
 | T12 | Device health and fleet view | `dashboard/`, `docker-compose.yml` | Several virtual devices show up with status; a dead one is detected | | After T8 |
 | T13 | Remote config and model update with rollback | `src/`, `dashboard/` | A bad update is rolled back automatically | | After T12 |

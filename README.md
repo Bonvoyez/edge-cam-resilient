@@ -56,6 +56,15 @@ The `edge` log prints a line like this every second (format only):
 
 Runs single and multi pipelines with and without an artificial 100ms inference delay, and writes the results under `results/latency/`.
 
+## Long run (result 4)
+
+```bash
+./scripts/soak_test.py                 # 72 hours
+./scripts/soak_test.py --minutes 30    # trial
+```
+
+Records memory, restarts, disconnects and latency every minute under `results/soak/`, and at the end checks that every logged event reached the receiver. Needs `media/sample.mp4`. On macOS it runs `caffeinate`; keep the lid open and the power connected.
+
 ## Sample videos
 
 Put a clip at `media/sample.mp4` (git-ignored). Development uses `people-detection.mp4` and `one-by-one-person-detection.mp4` from [intel-iot-devkit/sample-videos](https://github.com/intel-iot-devkit/sample-videos), licensed CC BY 4.0.
@@ -75,7 +84,27 @@ Only measured values are filled in.
 | 1 | Optimization | FP32 vs INT8: speed, memory, accuracy | Measured, see [below](#result-1-quantization) |
 | 2 | Real-time behavior | Single vs multi-thread latency p50/p95 | [Measured, detection only](#result-2-latency) |
 | 3 | Failure recovery | Lost and duplicated events after a 10-minute outage and forced kills | [106 events, 0 lost, 0 duplicated](#result-3-outage) (one run) |
-| 4 | Stability | Memory growth and restart count over 72 hours | Not measured |
+| 4 | Stability | Memory growth and restart count over 72 hours | [Partial: 59 h 19 m, 0 restarts](#result-4-long-run) (one run, not the Mac) |
+
+### Result 4: long run
+
+One run on an amd64 cloud container (Intel Xeon, 2 CPUs and 512 MB for the edge), commit `f482042`, not the Mac and not real hardware. Planned for 72 hours; it **stopped at 59 h 19 m** when the container was restarted (cause unknown).
+
+| Measure | Value |
+|---|---|
+| Container restarts, OOM kills | 0, 0 |
+| Edge RSS, after 10 minutes and at the end | 83,876 kB → 85,180 kB |
+| Receiver RSS, after 10 minutes and at the end | 7,004 kB → 9,600 kB |
+| Edge threads and open files | 5 and 12 throughout |
+| Disconnects after the first 10 minutes | 0 |
+| Events logged / received | 34,400 / 34,400 |
+| Largest frame latency per minute, median | 42 ms |
+| Minutes with a frame over 500 ms (worst 2,058 ms) | 6 of 3,550 |
+
+- Both memory figures rose early and then nearly stopped: the receiver stayed at 9.6 MB from about 36 hours, and the edge grew 16 kB in the last 23 hours.
+- The cause of the latency spikes was not checked.
+- The end-of-run comparison was made after the container restart, from the surviving logs and database, so the edge had a chance to resend anything still unsent.
+- Raw data: [results/soak/20261223-170525-f482042](results/soak/20261223-170525-f482042)
 
 ### Result 1: quantization
 
@@ -110,6 +139,15 @@ From when a frame was due until **detection** finished (event logic is not imple
 - With no added delay the two pipelines perform the same. The 100 ms delay is artificial, to stand in for a slower device.
 - Single-thread backlog keeps growing, so its figures depend on the 30 s run length.
 - Raw data: [results/latency/20261221-173057-8f23e2d-sample](results/latency/20261221-173057-8f23e2d-sample)
+
+Rerun with event logic, storage and sending included, on a different machine (amd64 cloud container, Intel Xeon @ 2.10GHz, 2 CPUs, 512MB), so the values are not comparable with the table above. Range over 3 runs, commit `faf5102`, [raw data](results/latency/20261223-165250-faf5102-sample).
+
+| Pipeline | Added inference delay | p50 | p95 | Frames dropped |
+|---|---|---|---|---|
+| single | none | 15.3–15.7 ms | 18.0–19.5 ms | 0 |
+| multi | none | 14.9–15.9 ms | 18.2–19.9 ms | 0 |
+| single | 100 ms | 3.65–3.67 s | 6.76–6.96 s | 0 |
+| multi | 100 ms | 241–243 ms | 280–281 ms | 80–85 of about 300 |
 
 ### Result 3: outage
 

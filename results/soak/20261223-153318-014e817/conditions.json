@@ -1,0 +1,15 @@
+{
+  "commit": "014e817",
+  "uncommitted_changes": false,
+  "host_cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+  "docker": "29.10.1 x86_64 cpus=4 mem=16868503552",
+  "edge_cpus": 2.0,
+  "edge_mem_limit_bytes": 536870912,
+  "video": {
+    "name": "sample.mp4",
+    "sha256": "18ffe8672d741e3e29c9d891d22c59d453720b086c25b35c88b393d55f92f693"
+  },
+  "minutes": 30.0,
+  "interval_s": 60,
+  "warmup_minutes": 5.0
+}
