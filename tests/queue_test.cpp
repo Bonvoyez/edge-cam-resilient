@@ -30,5 +30,16 @@ int main() {
 
     CHECK(q.push(4));  // nothing is accepted after close
     CHECK(!q.pop().has_value());
+    // Each source has its own limit, and they are served in turn.
+    DropOldestQueue<int> fair(2, 3);
+    CHECK(!fair.push(1, 0));
+    CHECK(!fair.push(2, 0));
+    CHECK(fair.push(3, 0));  // only source 0 is full
+    CHECK(!fair.push(10, 1));
+    CHECK(fair.pop() == 2);
+    CHECK(fair.pop() == 10);
+    CHECK(!fair.push(20, 2));
+    CHECK(fair.pop() == 20);  // source 2 comes before source 0 again
+    CHECK(fair.pop() == 3);
     std::puts("queue_test ok");
 }

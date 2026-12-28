@@ -81,8 +81,7 @@ void HealthReporter::run() {
     while (!stop_) {
         lock.unlock();
         HealthReport r;
-        const long long last = progress_.last_frame_ms;
-        r.frame_age_ms = Progress::now_ms() - (last ? last : started_ms_);
+        r.frame_age_ms = progress_.frame_age_ms(started_ms_);
         r.frames = progress_.frames;
         try {
             r.unsent = store_.unsent_count();

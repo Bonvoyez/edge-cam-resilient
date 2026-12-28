@@ -1,5 +1,6 @@
-// Receives frames over RTSP, decodes them, detects people and prints status every second.
-// Reconnects when the connection drops or stops responding.
+// Receives frames from one or more cameras over RTSP, decodes them, detects people and
+// prints status every second. Each camera reconnects on its own when it drops or stalls.
+// RTSP_URL is one URL or several separated by commas.
 #include "detector.hpp"
 #include "event.hpp"
 #include "health_reporter.hpp"
@@ -28,6 +29,7 @@ extern "C" {
 #include <string>
 #include <thread>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -107,6 +109,7 @@ using FramePtr = std::unique_ptr<AVFrame, FrameFree>;
 
 struct Item {
     FramePtr frame;
+    int camera = 0;
     long long session = 0;  // A new connection also resets the stream time base.
     double pts_s = -1;      // Time within the stream; negative if unknown.
     long long seq = 0;      // Counts received frames, so gaps reveal drops.
@@ -187,11 +190,11 @@ public:
     Processor(Detector& detector, Stats& stats, std::chrono::milliseconds delay,
               std::chrono::seconds warmup, std::FILE* csv, SnapshotWriter* snapshots,
               std::string device_id, EventStore& store, Progress& progress,
-              Trial& trial)
+              Trial& trial, int cameras)
         : detector_(detector), stats_(stats), delay_(delay), warmup_(warmup), csv_(csv),
           snapshots_(snapshots), id_prefix_(std::move(device_id) + "-" +
                                              std::to_string(wall_ms()) + "-"),
-          store_(store), progress_(progress), trial_(trial) {}
+          store_(store), progress_(progress), trial_(trial), cameras_(cameras) {}
 
     void operator()(const Item& item) {
         const auto start = Clock::now();
@@ -205,7 +208,9 @@ public:
         const auto received_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                                      item.received.time_since_epoch())
                                      .count();
-        for (const Event& event : events_.update(received_ms, persons, score)) record_event(event);
+        for (const Event& event : cameras_[item.camera].events.update(received_ms, persons, score)) {
+            record_event(event, item.camera);
+        }
         const auto end = Clock::now();
 
         const double infer_ms = std::chrono::duration<double, std::milli>(end - start).count();
@@ -213,12 +218,15 @@ public:
             std::chrono::duration<double, std::milli>(end - item.received).count();
         const double latency = latency_ms(item, end, proc_ms);
         stats_.processed(infer_ms, latency, persons, score);
-        progress_.frame_done();
+        progress_.frame_done(item.camera);
         trial_.frame(detector_.last_inference_ms());
-        if (snapshots_) snapshots_->maybe_save(*item.frame, item.seq, boxes);
+        if (snapshots_) {  // Numbered so that two cameras never write the same file.
+            const long long n = static_cast<long long>(cameras_.size());
+            snapshots_->maybe_save(*item.frame, (item.seq - 1) * n + item.camera + 1, boxes);
+        }
         if (csv_ && warm) {
-            std::fprintf(csv_, "%lld,%lld,%.6f,%.3f,%.3f,%.3f\n", item.session, item.seq,
-                         seconds(end), latency, proc_ms, infer_ms);
+            std::fprintf(csv_, "%lld,%lld,%.6f,%.3f,%.3f,%.3f,%d\n", item.session, item.seq,
+                         seconds(end), latency, proc_ms, infer_ms, item.camera);
         }
     }
 
@@ -230,8 +238,11 @@ private:
     }
 
     // Stores the event first; the log line therefore means "committed to disk".
-    void record_event(const Event& event) {
-        const StoredEvent stored{id_prefix_ + std::to_string(++event_count_),
+    void record_event(const Event& event, int camera) {
+        // With several cameras the id and the log line say which one saw it.
+        const std::string source =
+            cameras_.size() > 1 ? "c" + std::to_string(camera) + "-" : std::string();
+        const StoredEvent stored{id_prefix_ + source + std::to_string(++event_count_),
                                  event.type == EventType::enter ? "enter" : "exit", wall_ms(),
                                  event.persons, event.score};
         const int dropped = store_.insert(stored);
@@ -239,9 +250,9 @@ private:
             std::printf("[edge] backlog full: dropped=%d dropped_total=%lld\n", dropped,
                         store_.dropped_total());
         }
-        std::printf("[edge] event id=%s type=%s ts_ms=%lld persons=%d score=%.2f\n",
+        std::printf("[edge] event id=%s type=%s ts_ms=%lld persons=%d score=%.2f camera=%d\n",
                     stored.event_id.c_str(), stored.type.c_str(), stored.ts_ms, stored.persons,
-                    stored.score);
+                    stored.score, camera);
     }
 
     // Time from when the frame was due to arrive until detection finished.
@@ -249,12 +260,13 @@ private:
     // so time spent waiting unread in socket buffers is included.
     double latency_ms(const Item& item, Clock::time_point done, double proc_ms) {
         if (item.pts_s < 0) return proc_ms;
-        if (item.session != session_) {
-            session_ = item.session;
-            base_ = std::numeric_limits<double>::max();
+        Camera& camera = cameras_[item.camera];
+        if (item.session != camera.session) {
+            camera.session = item.session;
+            camera.base = std::numeric_limits<double>::max();
         }
-        base_ = std::min(base_, seconds(item.received) - item.pts_s);
-        return (seconds(done) - item.pts_s - base_) * 1000;
+        camera.base = std::min(camera.base, seconds(item.received) - item.pts_s);
+        return (seconds(done) - item.pts_s - camera.base) * 1000;
     }
 
     Detector& detector_;
@@ -265,13 +277,17 @@ private:
     SnapshotWriter* const snapshots_;
     const std::string id_prefix_;  // <device_id>-<start time>-
     long long event_count_ = 0;
-    EventDetector events_;
     EventStore& store_;
     Progress& progress_;
     Trial& trial_;
     Clock::time_point first_{};
-    long long session_ = -1;
-    double base_ = 0;
+    // What must not be mixed between cameras.
+    struct Camera {
+        EventDetector events;
+        long long session = -1;
+        double base = 0;
+    };
+    std::vector<Camera> cameras_;
 };
 
 // Connects once and reads frames until the connection drops.
@@ -345,8 +361,19 @@ int main(int argc, char** argv) {
     std::signal(SIGINT, on_signal);
     std::signal(SIGTERM, on_signal);
 
-    const char* url = argc > 1 ? argv[1] : std::getenv("RTSP_URL");
-    if (!url) {
+    const char* url_list = argc > 1 ? argv[1] : std::getenv("RTSP_URL");
+    std::vector<std::string> urls;
+    for (std::string rest = url_list ? url_list : ""; !rest.empty();) {
+        const auto comma = rest.find(',');
+        if (comma != 0) urls.push_back(rest.substr(0, comma));
+        rest = comma == std::string::npos ? "" : rest.substr(comma + 1);
+    }
+    const int cameras = static_cast<int>(urls.size());
+    if (cameras > Progress::kMaxCameras) {
+        std::fprintf(stderr, "[edge] at most %d cameras\n", Progress::kMaxCameras);
+        return 1;
+    }
+    if (urls.empty()) {
         std::fprintf(stderr, "usage: edge <rtsp-url>  (or set RTSP_URL)\n");
         return 1;
     }
@@ -395,6 +422,10 @@ int main(int argc, char** argv) {
         return 1;
     }
     const bool multi = pipeline == "multi";
+    if (!multi && cameras > 1) {
+        std::fprintf(stderr, "[edge] the single pipeline takes one camera\n");
+        return 1;
+    }
     const int queue_size = env_int("QUEUE_SIZE", kDefaultQueueSize);
     const int delay_ms = std::max(0, env_int("INFER_DELAY_MS", 0));
     const int warmup_s = std::max(0, env_int("WARMUP_S", 0));
@@ -408,7 +439,7 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "[edge] cannot write %s\n", path);
             return 1;
         }
-        std::fputs("session,seq,done_s,latency_ms,proc_ms,infer_ms\n", csv.get());
+        std::fputs("session,seq,done_s,latency_ms,proc_ms,infer_ms,camera\n", csv.get());
     }
 
     avformat_network_init();
@@ -428,6 +459,7 @@ int main(int argc, char** argv) {
     std::unique_ptr<EventStore> store;
     std::unique_ptr<Publisher> publisher;  // empty MQTT_HOST: events are stored only
     Progress progress;
+    progress.cameras = cameras;
     std::unique_ptr<HealthReporter> health;  // declared after publisher: destroyed first
     auto on_update = [&](const std::string& message) {
         const auto update = parse_update(message);
@@ -462,8 +494,9 @@ int main(int argc, char** argv) {
                 env_int("UPDATE_MAX_INFER_MS", 200));
     Processor process(*detector, stats, std::chrono::milliseconds(delay_ms),
                       std::chrono::seconds(warmup_s), csv.get(), snapshots.get(),
-                      device, *store, progress, trial);
-    DropOldestQueue<Item> queue(static_cast<std::size_t>(std::max(1, queue_size)));
+                      device, *store, progress, trial, cameras);
+    DropOldestQueue<Item> queue(static_cast<std::size_t>(std::max(1, queue_size)),
+                                static_cast<std::size_t>(cameras));
 
     auto run_item = [&](const Item& item) {
         try {
@@ -482,23 +515,31 @@ int main(int argc, char** argv) {
         });
     }
 
-    long long session = 0;
-    long long seq = 0;
-    while (!g_stop) {
-        run_session(url, session, stats, [&](Item item) {
-            item.seq = ++seq;
-            if (!multi) {
-                run_item(item);
-            } else if (queue.push(std::move(item))) {
-                stats.dropped();
-            }
-        });
-        if (g_stop) break;
-        ++session;
-        stats.reconnected();
-        std::fprintf(stderr, "[edge] disconnected, retrying\n");
-        std::this_thread::sleep_for(kReconnectDelay);
-    }
+    // One receiving thread per camera; this one takes the first camera.
+    auto receive = [&](int camera) {
+        long long session = 0;
+        long long seq = 0;
+        while (!g_stop) {
+            run_session(urls[camera].c_str(), session, stats, [&](Item item) {
+                item.camera = camera;
+                item.seq = ++seq;
+                if (!multi) {
+                    run_item(item);
+                } else if (queue.push(std::move(item), static_cast<std::size_t>(camera))) {
+                    stats.dropped();
+                }
+            });
+            if (g_stop) break;
+            ++session;
+            stats.reconnected();
+            std::fprintf(stderr, "[edge] disconnected, retrying camera=%d\n", camera);
+            std::this_thread::sleep_for(kReconnectDelay);
+        }
+    };
+    std::vector<std::thread> receivers;
+    for (int camera = 1; camera < cameras; ++camera) receivers.emplace_back(receive, camera);
+    receive(0);
+    for (std::thread& receiver : receivers) receiver.join();
 
     queue.close();
     if (worker.joinable()) worker.join();

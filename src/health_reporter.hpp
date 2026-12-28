@@ -7,6 +7,8 @@
 
 #include <mosquitto.h>
 
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -18,17 +20,28 @@
 
 // Updated by the inference thread, read by the reporter.
 struct Progress {
+    static constexpr int kMaxCameras = 16;
     std::atomic<long long> frames{0};
-    std::atomic<long long> last_frame_ms{0};  // steady clock
+    std::array<std::atomic<long long>, kMaxCameras> last_frame_ms{};  // steady clock
+    int cameras = 1;  // set before the threads start
 
     static long long now_ms() {
         return std::chrono::duration_cast<std::chrono::milliseconds>(
                    std::chrono::steady_clock::now().time_since_epoch())
             .count();
     }
-    void frame_done() {
-        last_frame_ms = now_ms();
+    void frame_done(int camera) {
+        last_frame_ms[camera] = now_ms();
         ++frames;
+    }
+    // Of the camera that has waited longest, so one dead camera is not hidden by the others.
+    long long frame_age_ms(long long started_ms) const {
+        long long oldest = now_ms();
+        for (int i = 0; i < cameras; ++i) {
+            const long long last = last_frame_ms[i];
+            oldest = std::min(oldest, last ? last : started_ms);
+        }
+        return now_ms() - oldest;
     }
 };
 
