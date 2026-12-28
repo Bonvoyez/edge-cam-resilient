@@ -2,14 +2,24 @@
 
 A virtual edge AI camera: a C++ video analytics system that **does not lose events when the network drops and resources are scarce**.
 
-> **Status: early draft.** RTSP reception, FPS reporting, reconnection and two-thread processing work, and YOLOX-Nano inference runs.
-> Checked on: linux/arm64, 640x480 30fps test pattern, automatic reconnection after stopping or pausing the camera container.
-> Person detection was checked by eye on two sample videos. Not checked: amd64, long runs, detection accuracy on a labeled set.
-> **Not verified on real hardware:** everything runs in a virtual environment on a laptop.
+It runs in a virtual environment (Docker, a video file as the camera). Failures are injected on purpose and the outcome is measured. **Not verified on real hardware.**
 
-## Direction
+- Person detection with YOLOX-Nano and ONNX Runtime in C++, then enter/exit events stored in SQLite and sent over MQTT
+- Device health monitoring, remote model and config updates with rollback, up to 16 camera streams (checked on an amd64 cloud container only)
+- Not built: a web dashboard. Not checked: detection accuracy on footage from a real site.
 
-Planned, not built yet: grow from a single camera program into a system that deploys and operates several edge devices (verified event delivery under injected faults, fleet health monitoring, remote model and config updates with rollback). Details are in [docs/SPEC.md](docs/SPEC.md).
+Design details are in [docs/SPEC.md](docs/SPEC.md).
+
+## Results
+
+Only measured values are filled in.
+
+| # | Topic | What is measured | Result |
+|---|---|---|---|
+| 1 | Optimization | FP32 vs INT8: speed, memory, accuracy | Measured, see [below](#result-1-quantization) |
+| 2 | Real-time behavior | Single vs multi-thread latency p50/p95 | [With 100 ms added inference time: p50 about 0.25 s multi-thread, several seconds single-thread](#result-2-latency) |
+| 3 | Failure recovery | Lost and duplicated events after a 10-minute outage and forced kills | [106 events, 0 lost, 0 duplicated](#result-3-outage) (one run) |
+| 4 | Stability | Memory growth and restart count over 72 hours | [Partial: 59 h 19 m, 0 restarts](#result-4-long-run) (one run, not the Mac) |
 
 ## Architecture
 
@@ -18,12 +28,11 @@ flowchart LR
     V[Video file] --> C[Fake RTSP camera<br/>FFmpeg + MediaMTX]
     C -->|RTSP| R
     subgraph E[C++ edge program · Linux container, 2 CPUs / 512MB]
-        R[Receive] --> D[INT8 person detection] --> J[Event logic] --> S[(SQLite)]
+        R[Receive] --> D[FP32 person detection] --> J[Event logic] --> S[(SQLite)]
     end
-    S -->|MQTT| M[Mosquitto] --> U[Dashboard]
+    S -->|MQTT| M[Mosquitto] --> U[Receiver]
 ```
 
-Implemented so far: `fake camera → receive → person detection (FP32) → enter/exit events → SQLite → MQTT → receiver` (no dashboard yet).
 Reception and inference run on separate threads, and old frames are dropped when inference falls behind. Set `PIPELINE=single` to compare with a single thread.
 
 | Real equipment | Substitute |
@@ -145,36 +154,7 @@ To save frames with the detected boxes drawn on them:
 SNAPSHOT_DIR=/results/snapshots SNAPSHOT_EVERY=30 docker compose up --build
 ```
 
-## Target results
-
-Only measured values are filled in.
-
-| # | Topic | What is measured | Result |
-|---|---|---|---|
-| 1 | Optimization | FP32 vs INT8: speed, memory, accuracy | Measured, see [below](#result-1-quantization) |
-| 2 | Real-time behavior | Single vs multi-thread latency p50/p95 | [Measured, detection only](#result-2-latency) |
-| 3 | Failure recovery | Lost and duplicated events after a 10-minute outage and forced kills | [106 events, 0 lost, 0 duplicated](#result-3-outage) (one run) |
-| 4 | Stability | Memory growth and restart count over 72 hours | [Partial: 59 h 19 m, 0 restarts](#result-4-long-run) (one run, not the Mac) |
-
-### Result 4: long run
-
-One run on an amd64 cloud container (Intel Xeon, 2 CPUs and 512 MB for the edge), commit `f482042`, not the Mac and not real hardware. Planned for 72 hours; it **stopped at 59 h 19 m** when the container was restarted (cause unknown).
-
-| Measure | Value |
-|---|---|
-| Container restarts, OOM kills | 0, 0 |
-| Edge RSS, after 10 minutes and at the end | 83,876 kB → 85,180 kB |
-| Receiver RSS, after 10 minutes and at the end | 7,004 kB → 9,600 kB |
-| Edge threads and open files | 5 and 12 throughout |
-| Disconnects after the first 10 minutes | 0 |
-| Events logged / received | 34,400 / 34,400 |
-| Largest frame latency per minute, median | 42 ms |
-| Minutes with a frame over 500 ms (worst 2,058 ms) | 6 of 3,550 |
-
-- Both memory figures rose early and then nearly stopped: the receiver stayed at 9.6 MB from about 36 hours, and the edge grew 16 kB in the last 23 hours.
-- The cause of the latency spikes was not checked.
-- The end-of-run comparison was made after the container restart, from the surviving logs and database, so the edge had a chance to resend anything still unsent.
-- Raw data: [results/soak/20261223-170525-f482042](results/soak/20261223-170525-f482042)
+## Measurements
 
 ### Result 1: quantization
 
@@ -195,7 +175,7 @@ YOLOX-Nano, person AP on 4800 COCO val2017 images not used for calibration; spee
 
 ### Result 2: latency
 
-From when a frame was due until **detection** finished (event logic is not implemented yet). Range over 3 runs.
+From when a frame was due until **detection** finished (measured before event logic was added; the rerun with it is below). Range over 3 runs.
 
 | Pipeline | Added inference delay | p50 | p95 | Frames dropped |
 |---|---|---|---|---|
@@ -269,6 +249,26 @@ Events are sent in batches of up to 50 with one acknowledgement per batch. "Befo
 - One run each, commit `cb11df3`, Apple M5, not verified on real hardware. Raw result: [results/netem/20261223-141040-cb11df3.json](results/netem/20261223-141040-cb11df3.json)
 - Reproduce with `./scripts/netem_test.py`.
 
+### Result 4: long run
+
+One run on an amd64 cloud container (Intel Xeon, 2 CPUs and 512 MB for the edge), commit `f482042`, not the Mac and not real hardware. Planned for 72 hours; it **stopped at 59 h 19 m** when the container was restarted (cause unknown).
+
+| Measure | Value |
+|---|---|
+| Container restarts, OOM kills | 0, 0 |
+| Edge RSS, after 10 minutes and at the end | 83,876 kB → 85,180 kB |
+| Receiver RSS, after 10 minutes and at the end | 7,004 kB → 9,600 kB |
+| Edge threads and open files | 5 and 12 throughout |
+| Disconnects after the first 10 minutes | 0 |
+| Events logged / received | 34,400 / 34,400 |
+| Largest frame latency per minute, median | 42 ms |
+| Minutes with a frame over 500 ms (worst 2,058 ms) | 6 of 3,550 |
+
+- Both memory figures rose early and then nearly stopped: the receiver stayed at 9.6 MB from about 36 hours, and the edge grew 16 kB in the last 23 hours.
+- The cause of the latency spikes was not checked.
+- The end-of-run comparison was made after the container restart, from the surviving logs and database, so the edge had a chance to resend anything still unsent.
+- Raw data: [results/soak/20261223-170525-f482042](results/soak/20261223-170525-f482042)
+
 ## Plan
 
 - [x] Stage 1: simplest version that receives RTSP and detects
@@ -276,9 +276,9 @@ Events are sent in batches of up to 50 with one acknowledgement per batch. "Befo
   - [x] YOLOX-Nano + ONNX Runtime C++ person detection
 - [x] Stage 2: thread separation, queue, frame drop policy
 - [x] Stage 3: INT8 conversion and comparison
-- [ ] Stage 4: MQTT, local storage, retransmission, automatic restart
-- [ ] Stage 5: fault injection and 72-hour test
-- [ ] Stage 6: documentation, architecture diagram, demo video
+- [x] Stage 4: MQTT, local storage, retransmission, automatic restart
+- [ ] Stage 5: fault injection (done) and 72-hour test (stopped at 59 h 19 m)
+- [ ] Stage 6: documentation and architecture diagram (done), demo video (not made)
 
 No face recognition, LLM chatbot or app until the four results exist. Time goes into system stability rather than model training.
 
