@@ -65,6 +65,27 @@ Runs single and multi pipelines with and without an artificial 100ms inference d
 
 Records memory, restarts, disconnects and latency every minute under `results/soak/`, and at the end checks that every logged event reached the receiver. Needs `media/sample.mp4`. On macOS it runs `caffeinate`; keep the lid open and the power connected.
 
+## Device health
+
+Each edge device reports every 5 seconds over MQTT: time since its last processed frame, unsent events, memory and temperature. The receiver marks it `ok`, `stalled` (no frame for 10 s) or `down` (no report for 15 s, or the broker lost the connection) and logs each change.
+
+```bash
+C="-f docker-compose.yml -f docker-compose.fleet.yml"   # three virtual devices
+docker compose $C up --build -d
+./scripts/fleet.py $C
+./scripts/fleet_test.py          # breaks devices and times the detection
+```
+
+One run on an amd64 cloud container, not the Mac; times are from the start of the `docker compose` command ([raw result](results/fleet/20261228-092726-3b994d3.json)). No false alarm in the 20 s before the first fault.
+
+| Fault | Detected as | After |
+|---|---|---|
+| Process killed | down | 0.1 s |
+| Process frozen (`docker pause`) | down | 12.9 s |
+| Camera stopped (three devices) | stalled | 11.0 to 14.4 s |
+
+A device that only lost its uplink also shows as `down`: the receiver cannot tell that apart. A network cut and a restart of the receiver were not tested. The temperature sensor was not available in the container.
+
 ## Sample videos
 
 Put a clip at `media/sample.mp4` (git-ignored). Development uses `people-detection.mp4` and `one-by-one-person-detection.mp4` from [intel-iot-devkit/sample-videos](https://github.com/intel-iot-devkit/sample-videos), licensed CC BY 4.0.

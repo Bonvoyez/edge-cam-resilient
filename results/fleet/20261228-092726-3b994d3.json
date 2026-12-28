@@ -1,0 +1,63 @@
+{
+  "commit": "3b994d3",
+  "uncommitted_changes": false,
+  "report_interval_s": 5,
+  "false_alarms_before_first_fault": 0,
+  "steps": [
+    {
+      "fault": "start",
+      "state": "ok",
+      "seconds": {
+        "edge-1": 2.0,
+        "edge-2": 2.3,
+        "edge-3": 2.0
+      }
+    },
+    {
+      "fault": "process killed (edge-2)",
+      "state": "down",
+      "seconds": {
+        "edge-2": 0.1
+      }
+    },
+    {
+      "fault": "restarted (edge-2)",
+      "state": "ok",
+      "seconds": {
+        "edge-2": 0.3
+      }
+    },
+    {
+      "fault": "process frozen (edge-3)",
+      "state": "down",
+      "seconds": {
+        "edge-3": 12.9
+      }
+    },
+    {
+      "fault": "unfrozen (edge-3)",
+      "state": "ok",
+      "seconds": {
+        "edge-3": 5.1
+      }
+    },
+    {
+      "fault": "camera stopped",
+      "state": "stalled",
+      "seconds": {
+        "edge-1": 13.7,
+        "edge-2": 11.0,
+        "edge-3": 14.4
+      }
+    },
+    {
+      "fault": "camera started",
+      "state": "ok",
+      "seconds": {
+        "edge-1": 8.3,
+        "edge-2": 5.6,
+        "edge-3": 9.0
+      }
+    }
+  ]
+}

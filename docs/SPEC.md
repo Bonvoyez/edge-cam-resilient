@@ -77,6 +77,8 @@ docker compose down                # clean up
 | `docker/Dockerfile` | Fetches ORT and the model with pinned checksums, then builds |
 | `docker-compose.yml` | `camera` and `edge` services |
 | `config/mediamtx.yml`, `scripts/camera.sh` | Loop `media/sample.mp4` (encoded once at start, then looped without decoding), or a test pattern if absent |
+| `src/health.*`, `src/health_reporter.*` | Device health report and fleet state (T12) |
+| `scripts/fleet.py`, `scripts/fleet_test.py`, `docker-compose.fleet.yml` | Three virtual devices, status table and fault detection test (T12) |
 | `scripts/soak_test.py` | Long run: samples memory, restarts and disconnects, then compares logged and received event ids (T10) |
 
 ### Behavior [Decided]
@@ -243,7 +245,7 @@ Work from the top. Put your name under `Owner` before starting.
 | T9 | Fault injection scripts | `scripts/`, `results/` | Result 3 | Claude Code | Done |
 | T10 | 72-hour test | `scripts/`, `results/` | Result 4 | Claude Code | Partial run of 59 h 19 m recorded; full 72 hours not done |
 | T11 | Crash-point injection | `src/`, `scripts/` | The process is killed at named points (before commit, after publish, before marking sent) in repeated automated runs | Claude Code | Done |
-| T12 | Device health and fleet view | `dashboard/`, `docker-compose.yml` | Several virtual devices show up with status; a dead one is detected | | After T8 |
+| T12 | Device health and fleet view | `src/`, `scripts/`, `docker-compose.fleet.yml` | Several virtual devices show up with status; a dead one is detected | Claude Code | Done with a terminal table (no web view; that needs T8). One test run on amd64, not on the Mac |
 | T13 | Remote config and model update with rollback | `src/`, `dashboard/` | A bad update is rolled back automatically | | After T12 |
 | T14 | Several cameras on one device | `src/` | Per-camera drop policy, measured with 1, 2, 4 and 8 streams | | After T9 |
 
