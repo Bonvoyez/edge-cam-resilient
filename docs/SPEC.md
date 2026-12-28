@@ -80,6 +80,7 @@ docker compose down                # clean up
 | `src/health.*`, `src/health_reporter.*` | Device health report and fleet state (T12) |
 | `scripts/fleet.py`, `scripts/fleet_test.py`, `docker-compose.fleet.yml` | Three virtual devices, status table and fault detection test (T12) |
 | `src/update.*`, `scripts/push_update.py`, `scripts/update_test.py` | Config and model updates with rollback (T13) |
+| `scripts/camera_test.py` | 1, 2, 4 and 8 camera streams on one device (T14) |
 | `scripts/soak_test.py` | Long run: samples memory, restarts and disconnects, then compares logged and received event ids (T10) |
 
 ### Behavior [Decided]
@@ -255,7 +256,7 @@ Work from the top. Put your name under `Owner` before starting.
 | T11 | Crash-point injection | `src/`, `scripts/` | The process is killed at named points (before commit, after publish, before marking sent) in repeated automated runs | Claude Code | Done |
 | T12 | Device health and fleet view | `src/`, `scripts/`, `docker-compose.fleet.yml` | Several virtual devices show up with status; a dead one is detected | Claude Code | Done with a terminal table (no web view; that needs T8). One test run on amd64, not on the Mac |
 | T13 | Remote config and model update with rollback | `src/`, `scripts/` | A bad update is rolled back automatically | Claude Code | Done for load failure, slow inference and death during the trial. One run on amd64; hang during the trial not handled |
-| T14 | Several cameras on one device | `src/` | Per-camera drop policy, measured with 1, 2, 4 and 8 streams | | After T9 |
+| T14 | Several cameras on one device | `src/` | Per-camera drop policy, measured with 1, 2, 4 and 8 streams | Claude Code | Done on amd64: one queue of 2 per camera, served in turn. Not run on the Mac |
 
 Order: T7, T8, T9, T11, then T12, T13, then T5, T14. T10 runs last on the finished system.
 

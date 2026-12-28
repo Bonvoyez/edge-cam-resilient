@@ -109,6 +109,32 @@ One run on an amd64 cloud container, not the Mac ([raw result](results/update/20
 
 Limits: a model that loads and runs fast but detects badly is kept. A program that hangs during the trial is reported as `stalled` but not rolled back. The broker has no authentication, so anyone on that network can send a model: local test network only.
 
+## Several cameras
+
+Set `RTSP_URL` to several URLs separated by commas (up to 16). Each camera has its own queue of 2 frames, and the inference thread takes from the queues in turn, so an overloaded device slows every camera equally instead of starving one.
+
+```bash
+./scripts/camera_test.py               # 1, 2, 4 and 8 streams, 3 runs each
+./scripts/camera_test.py --delay 20    # slowed down to force overload
+```
+
+Streams of the same clip from the local camera server; 2 CPUs, 512 MB; amd64 cloud container, not the Mac and not real hardware. Range over 3 runs ([raw](results/cameras/20261228-124556-b13ab08)):
+
+| Cameras | Frames/s per camera | Dropped | Latency p50 | p95 | Memory |
+|---|---|---|---|---|---|
+| 1 | 12.0 | 0% | 10–12 ms | 11–17 ms | 44 MiB |
+| 2 | 12.0 | 0% | 15–19 ms | 19–29 ms | 48–49 MiB |
+| 4 | 11.9–12.0 | 0% | 25–28 ms | 35–62 ms | 58–59 MiB |
+| 8 | 11.8–12.0 | 0–1.5% | 44–95 ms | 85–162 ms | 77–78 MiB |
+
+Overloaded on purpose with 20 ms of extra inference time, one run ([raw](results/cameras/20261228-125553-53247c5)):
+
+| Cameras | Frames/s per camera | Dropped | Latency p95 (worst camera) |
+|---|---|---|---|
+| 2 | 12.3–12.4 | 0% | 59 ms |
+| 4 | 8.7 | 27% | 195 ms |
+| 8 | 4.3 | 64% | 195 ms |
+
 ## Sample videos
 
 Put a clip at `media/sample.mp4` (git-ignored). Development uses `people-detection.mp4` and `one-by-one-person-detection.mp4` from [intel-iot-devkit/sample-videos](https://github.com/intel-iot-devkit/sample-videos), licensed CC BY 4.0.
