@@ -1,0 +1,4 @@
+cameras,run,frames,total_fps,camera_fps_min,camera_fps_max,dropped_percent,latency_p50_ms,latency_p95_ms,worst_camera_p95_ms,reconnects,infer_mean_ms,memory,cpu
+2,1,617,24.8,12.34,12.38,0.0,56.5,59.1,59.1,0,28.8,48.83MiB,96.30%
+4,1,925,34.9,8.68,8.72,27.0,155.0,193.1,195.1,0,28.6,58.85MiB,134.85%
+8,1,914,34.5,4.27,4.31,63.8,154.6,192.5,194.7,0,29.0,77.05MiB,134.12%
