@@ -31,7 +31,8 @@ services:
       context: .
       dockerfile: docker/Dockerfile
     environment:
-      RTSP_URL: rtsp://camera:8554/cam
+      # One URL, or several separated by commas (one per camera).
+      RTSP_URL: ${RTSP_URL:-rtsp://camera:8554/cam}
       MQTT_HOST: ${MQTT_HOST-broker}
       MAX_UNSENT: ${MAX_UNSENT:-10000}
       BATCH_SIZE: ${BATCH_SIZE:-50}
