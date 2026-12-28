@@ -13,13 +13,13 @@ set(ORT_DIR "/opt/onnxruntime" CACHE PATH "ONNX Runtime install path")
 find_library(ORT_LIB onnxruntime PATHS ${ORT_DIR}/lib REQUIRED NO_DEFAULT_PATH)
 
 add_executable(edge src/main.cpp src/detector.cpp src/snapshot.cpp src/event.cpp src/store.cpp src/message.cpp
-               src/publisher.cpp)
+               src/publisher.cpp src/health.cpp src/health_reporter.cpp)
 target_include_directories(edge PRIVATE ${ORT_DIR}/include)
 target_compile_options(edge PRIVATE -Wall -Wextra)
 find_package(Threads REQUIRED)
 target_link_libraries(edge PRIVATE PkgConfig::FFMPEG ${ORT_LIB} Threads::Threads SQLite::SQLite3 PkgConfig::MOSQUITTO)
 
-add_executable(receiver src/receiver.cpp src/message.cpp src/store.cpp)
+add_executable(receiver src/receiver.cpp src/message.cpp src/store.cpp src/health.cpp)
 target_compile_options(receiver PRIVATE -Wall -Wextra)
 target_link_libraries(receiver PRIVATE Threads::Threads SQLite::SQLite3 PkgConfig::MOSQUITTO)
 
@@ -54,3 +54,7 @@ target_include_directories(message_test PRIVATE src)
 target_compile_options(message_test PRIVATE -Wall -Wextra)
 target_link_libraries(message_test PRIVATE SQLite::SQLite3)
 add_test(NAME message COMMAND message_test)
+add_executable(health_test tests/health_test.cpp src/health.cpp)
+target_include_directories(health_test PRIVATE src)
+target_compile_options(health_test PRIVATE -Wall -Wextra)
+add_test(NAME health COMMAND health_test)

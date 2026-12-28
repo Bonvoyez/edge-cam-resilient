@@ -2,6 +2,7 @@
 // Reconnects when the connection drops or stops responding.
 #include "detector.hpp"
 #include "event.hpp"
+#include "health_reporter.hpp"
 #include "message.hpp"
 #include "publisher.hpp"
 #include "queue.hpp"
@@ -147,11 +148,11 @@ class Processor {
 public:
     Processor(Detector& detector, Stats& stats, std::chrono::milliseconds delay,
               std::chrono::seconds warmup, std::FILE* csv, SnapshotWriter* snapshots,
-              std::string device_id, EventStore& store)
+              std::string device_id, EventStore& store, Progress& progress)
         : detector_(detector), stats_(stats), delay_(delay), warmup_(warmup), csv_(csv),
           snapshots_(snapshots), id_prefix_(std::move(device_id) + "-" +
                                              std::to_string(wall_ms()) + "-"),
-          store_(store) {}
+          store_(store), progress_(progress) {}
 
     void operator()(const Item& item) {
         const auto start = Clock::now();
@@ -173,6 +174,7 @@ public:
             std::chrono::duration<double, std::milli>(end - item.received).count();
         const double latency = latency_ms(item, end, proc_ms);
         stats_.processed(infer_ms, latency, persons, score);
+        progress_.frame_done();
         if (snapshots_) snapshots_->maybe_save(*item.frame, item.seq, boxes);
         if (csv_ && warm) {
             std::fprintf(csv_, "%lld,%lld,%.6f,%.3f,%.3f,%.3f\n", item.session, item.seq,
@@ -225,6 +227,7 @@ private:
     long long event_count_ = 0;
     EventDetector events_;
     EventStore& store_;
+    Progress& progress_;
     Clock::time_point first_{};
     long long session_ = -1;
     double base_ = 0;
@@ -359,11 +362,16 @@ int main(int argc, char** argv) {
 
     std::unique_ptr<EventStore> store;
     std::unique_ptr<Publisher> publisher;  // empty MQTT_HOST: events are stored only
+    Progress progress;
+    std::unique_ptr<HealthReporter> health;  // declared after publisher: destroyed first
     try {
         store = std::make_unique<EventStore>(db_path, env_int("MAX_UNSENT", 10000));
         if (const char* host = std::getenv("MQTT_HOST"); host && *host) {
             publisher = std::make_unique<Publisher>(db_path, host, env_int("MQTT_PORT", 1883),
                                                     device, env_int("BATCH_SIZE", 50));
+            health = std::make_unique<HealthReporter>(db_path, host, env_int("MQTT_PORT", 1883),
+                                                      device, env_int("HEALTH_INTERVAL_S", 5),
+                                                      progress);
         }
     } catch (const std::exception& e) {
         std::fprintf(stderr, "[edge] %s\n", e.what());
@@ -372,7 +380,7 @@ int main(int argc, char** argv) {
 
     Processor process(*detector, stats, std::chrono::milliseconds(delay_ms),
                       std::chrono::seconds(warmup_s), csv.get(), snapshots.get(),
-                      device, *store);
+                      device, *store, progress);
     DropOldestQueue<Item> queue(static_cast<std::size_t>(std::max(1, queue_size)));
 
     auto run_item = [&](const Item& item) {
