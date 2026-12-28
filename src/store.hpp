@@ -38,6 +38,7 @@ public:
     void mark_sent(const std::vector<StoredEvent>& events, long long sent_at_ms);
 
     long long dropped_total();
+    long long unsent_count();
 
 private:
     struct CloseDb {

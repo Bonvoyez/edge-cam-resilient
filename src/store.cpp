@@ -120,6 +120,12 @@ void EventStore::mark_sent(const std::vector<StoredEvent>& events, long long sen
     }
 }
 
+long long EventStore::unsent_count() {
+    const Statement s = prepare("SELECT count(*) FROM events WHERE sent_at_ms IS NULL");
+    if (sqlite3_step(s.get()) != SQLITE_ROW) fail("cannot count events");
+    return sqlite3_column_int64(s.get(), 0);
+}
+
 long long EventStore::dropped_total() {
     const Statement s = prepare("SELECT count FROM dropped");
     if (sqlite3_step(s.get()) != SQLITE_ROW) fail("cannot read dropped count");

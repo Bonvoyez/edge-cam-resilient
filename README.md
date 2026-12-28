@@ -65,6 +65,76 @@ Runs single and multi pipelines with and without an artificial 100ms inference d
 
 Records memory, restarts, disconnects and latency every minute under `results/soak/`, and at the end checks that every logged event reached the receiver. Needs `media/sample.mp4`. On macOS it runs `caffeinate`; keep the lid open and the power connected.
 
+## Device health
+
+Each edge device reports every 5 seconds over MQTT: time since its last processed frame, unsent events, memory and temperature. The receiver marks it `ok`, `stalled` (no frame for 10 s) or `down` (no report for 15 s, or the broker lost the connection) and logs each change.
+
+```bash
+C="-f docker-compose.yml -f docker-compose.fleet.yml"   # three virtual devices
+docker compose $C up --build -d
+./scripts/fleet.py $C
+./scripts/fleet_test.py          # breaks devices and times the detection
+```
+
+One run on an amd64 cloud container, not the Mac; times are from the start of the `docker compose` command ([raw result](results/fleet/20261228-092726-3b994d3.json)). No false alarm in the 20 s before the first fault.
+
+| Fault | Detected as | After |
+|---|---|---|
+| Process killed | down | 0.1 s |
+| Process frozen (`docker pause`) | down | 12.9 s |
+| Camera stopped (three devices) | stalled | 11.0 to 14.4 s |
+
+A device that only lost its uplink also shows as `down`: the receiver cannot tell that apart. A network cut and a restart of the receiver were not tested. The temperature sensor was not available in the container.
+
+## Remote updates
+
+A config (score threshold) and, optionally, a new model can be sent to one device:
+
+```bash
+./scripts/push_update.py edge-1 2 --threshold 0.5 --model new.onnx
+./scripts/update_test.py         # sends good and bad updates to three devices
+```
+
+The device restarts with the new version on trial and keeps it only after 100 frames with mean inference at most 200 ms. It goes back to the previous version if the model does not load, inference is too slow, or the program dies during the trial.
+
+One run on an amd64 cloud container, not the Mac ([raw result](results/update/20261228-123259-7bc2e73.json)):
+
+| Update sent | Outcome |
+|---|---|
+| Good model and config | Kept |
+| Random bytes as the model | Rolled back |
+| Half of a model file | Rolled back |
+| Too slow (imitated by a 1 ms limit on that device) | Rolled back |
+| Process killed during the trial | Rolled back |
+
+Limits: a model that loads and runs fast but detects badly is kept. A program that hangs during the trial is reported as `stalled` but not rolled back. The broker has no authentication, so anyone on that network can send a model: local test network only.
+
+## Several cameras
+
+Set `RTSP_URL` to several URLs separated by commas (up to 16). Each camera has its own queue of 2 frames, and the inference thread takes from the queues in turn, so an overloaded device slows every camera equally instead of starving one.
+
+```bash
+./scripts/camera_test.py               # 1, 2, 4 and 8 streams, 3 runs each
+./scripts/camera_test.py --delay 20    # slowed down to force overload
+```
+
+Streams of the same clip from the local camera server; 2 CPUs, 512 MB; amd64 cloud container, not the Mac and not real hardware. Range over 3 runs ([raw](results/cameras/20261228-124556-b13ab08)):
+
+| Cameras | Frames/s per camera | Dropped | Latency p50 | p95 | Memory |
+|---|---|---|---|---|---|
+| 1 | 12.0 | 0% | 10–12 ms | 11–17 ms | 44 MiB |
+| 2 | 12.0 | 0% | 15–19 ms | 19–29 ms | 48–49 MiB |
+| 4 | 11.9–12.0 | 0% | 25–28 ms | 35–62 ms | 58–59 MiB |
+| 8 | 11.8–12.0 | 0–1.5% | 44–95 ms | 85–162 ms | 77–78 MiB |
+
+Overloaded on purpose with 20 ms of extra inference time, one run ([raw](results/cameras/20261228-125553-53247c5)):
+
+| Cameras | Frames/s per camera | Dropped | Latency p95 (worst camera) |
+|---|---|---|---|
+| 2 | 12.3–12.4 | 0% | 59 ms |
+| 4 | 8.7 | 27% | 195 ms |
+| 8 | 4.3 | 64% | 195 ms |
+
 ## Sample videos
 
 Put a clip at `media/sample.mp4` (git-ignored). Development uses `people-detection.mp4` and `one-by-one-person-detection.mp4` from [intel-iot-devkit/sample-videos](https://github.com/intel-iot-devkit/sample-videos), licensed CC BY 4.0.

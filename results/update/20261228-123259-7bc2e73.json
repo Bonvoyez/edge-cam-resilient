@@ -1,0 +1,78 @@
+{
+  "commit": "7bc2e73",
+  "uncommitted_changes": false,
+  "cases": [
+    {
+      "case": "good model and config",
+      "device": "edge-1",
+      "sent": 1,
+      "running": 1,
+      "rolled_back": 0,
+      "seconds": 17.0
+    },
+    {
+      "case": "damaged model file",
+      "device": "edge-1",
+      "sent": 2,
+      "running": 1,
+      "rolled_back": 2,
+      "seconds": 1.2
+    },
+    {
+      "case": "half of a model file",
+      "device": "edge-1",
+      "sent": 3,
+      "running": 1,
+      "rolled_back": 3,
+      "seconds": 1.3
+    },
+    {
+      "case": "too slow",
+      "device": "edge-2",
+      "sent": 1,
+      "running": 0,
+      "rolled_back": 1,
+      "seconds": 14.0
+    },
+    {
+      "case": "killed during trial",
+      "device": "edge-3",
+      "sent": 1,
+      "running": 0,
+      "rolled_back": 1,
+      "seconds": 1.3
+    }
+  ],
+  "final": {
+    "edge-1": {
+      "state": "ok",
+      "version": 1,
+      "rolled_back": 3,
+      "frames": 256
+    },
+    "edge-2": {
+      "state": "ok",
+      "version": 0,
+      "rolled_back": 1,
+      "frames": 87
+    },
+    "edge-3": {
+      "state": "ok",
+      "version": 0,
+      "rolled_back": 1,
+      "frames": 92
+    }
+  },
+  "edge_log": [
+    "[edge] update received: version=1, restarting",
+    "[edge] update rolled back: version=1 did not finish its trial",
+    "[edge] update received: version=1, restarting",
+    "[edge] update committed: version=1 mean_infer_ms=15.4",
+    "[edge] update received: version=2, restarting",
+    "[edge] update rolled back: version=2 cannot load: Load model from /data/update/v2.onnx failed:Protobuf parsing failed.",
+    "[edge] update received: version=3, restarting",
+    "[edge] update rolled back: version=3 cannot load: Load model from /data/update/v3.onnx failed:Protobuf parsing failed.",
+    "[edge] update received: version=1, restarting",
+    "[edge] update rolled back: version=1 too slow, mean_infer_ms=17.0"
+  ]
+}

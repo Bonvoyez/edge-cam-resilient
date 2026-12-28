@@ -31,7 +31,8 @@ services:
       context: .
       dockerfile: docker/Dockerfile
     environment:
-      RTSP_URL: rtsp://camera:8554/cam
+      # One URL, or several separated by commas (one per camera).
+      RTSP_URL: ${RTSP_URL:-rtsp://camera:8554/cam}
       MQTT_HOST: ${MQTT_HOST-broker}
       MAX_UNSENT: ${MAX_UNSENT:-10000}
       BATCH_SIZE: ${BATCH_SIZE:-50}
@@ -43,6 +44,9 @@ services:
       SNAPSHOT_DIR: ${SNAPSHOT_DIR:-}
       SNAPSHOT_EVERY: ${SNAPSHOT_EVERY:-60}
       SNAPSHOT_LIMIT: ${SNAPSHOT_LIMIT:-20}
+      # A new version is kept after this many frames if inference stayed fast enough.
+      UPDATE_TRIAL_FRAMES: ${UPDATE_TRIAL_FRAMES:-100}
+      UPDATE_MAX_INFER_MS: ${UPDATE_MAX_INFER_MS:-200}
     volumes:
       - ./results:/results
       # A named volume: SQLite locking is not reliable on macOS bind mounts.

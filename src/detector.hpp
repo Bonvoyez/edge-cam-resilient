@@ -17,7 +17,7 @@ struct Box {
 
 class Detector {
 public:
-    Detector(const std::string& model_path, int threads);
+    Detector(const std::string& model_path, int threads, float score_threshold = 0.4f);
     ~Detector();
     Detector(const Detector&) = delete;
     Detector& operator=(const Detector&) = delete;
@@ -29,6 +29,7 @@ public:
 private:
     void preprocess(const AVFrame& frame, float& scale);
 
+    const float score_threshold_;
     Ort::Env env_;
     Ort::Session session_{nullptr};
     SwsContext* sws_ = nullptr;

@@ -1,0 +1,24 @@
+# Adds two more virtual devices watching the same camera:
+#   docker compose -f docker-compose.yml -f docker-compose.fleet.yml up --build
+services:
+  edge-2:
+    extends: {file: docker-compose.yml, service: edge}
+    environment:
+      DEVICE_ID: edge-2
+    build: !reset null
+    pull_policy: never  # built by the edge service
+    volumes:
+      - edge2-data:/data
+
+  edge-3:
+    extends: {file: docker-compose.yml, service: edge}
+    environment:
+      DEVICE_ID: edge-3
+    build: !reset null
+    pull_policy: never  # built by the edge service
+    volumes:
+      - edge3-data:/data
+
+volumes:
+  edge2-data:
+  edge3-data:
