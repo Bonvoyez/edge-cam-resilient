@@ -79,6 +79,7 @@ docker compose down                # clean up
 | `config/mediamtx.yml`, `scripts/camera.sh` | Loop `media/sample.mp4` (encoded once at start, then looped without decoding), or a test pattern if absent |
 | `src/health.*`, `src/health_reporter.*` | Device health report and fleet state (T12) |
 | `scripts/fleet.py`, `scripts/fleet_test.py`, `docker-compose.fleet.yml` | Three virtual devices, status table and fault detection test (T12) |
+| `src/update.*`, `scripts/push_update.py`, `scripts/update_test.py` | Config and model updates with rollback (T13) |
 | `scripts/soak_test.py` | Long run: samples memory, restarts and disconnects, then compares logged and received event ids (T10) |
 
 ### Behavior [Decided]
@@ -209,6 +210,13 @@ CREATE TABLE events (
 - 8-bit activations cost accuracy (AP 38.5 to 1.3 with min-max, 27.9 with percentile ranges). Keeping the output layers in FP32 did not help (`results/quantization/20261223-151719-897362d.json`). 16-bit activations keep accuracy (38.4) but run slower than FP32.
 - **Decided (owner):** the edge keeps FP32. At about 11 ms per inference it is well within the frame interval of the 12 fps sample video, so there is no reason yet to give up accuracy. INT8 with percentile ranges stays an option for a slower device or more cameras (T14).
 
+### Updates (T13)
+
+- Topic `edge/<device_id>/update`, retained, QoS 1. Payload: `u1 <version> <score threshold> <model bytes>\n` followed by the model (none keeps the current one). The broker's `max_packet_size` is raised for this.
+- A version not higher than one already received is ignored. The state is written to `/data/update/` before the program exits to restart.
+- Trial: `UPDATE_TRIAL_FRAMES` (100) frames after the first 5, mean inference at most `UPDATE_MAX_INFER_MS` (200). A second start without a commit rolls back; a stop by SIGTERM allows one more try.
+- The health report carries the committed and the last rolled-back version. No authentication or signature: local test network only.
+
 ## 9. Measurement and fault injection [Proposed]
 
 Measurement scripts go in `scripts/`; raw results (CSV) and conditions go in `results/`.
@@ -246,7 +254,7 @@ Work from the top. Put your name under `Owner` before starting.
 | T10 | 72-hour test | `scripts/`, `results/` | Result 4 | Claude Code | Partial run of 59 h 19 m recorded; full 72 hours not done |
 | T11 | Crash-point injection | `src/`, `scripts/` | The process is killed at named points (before commit, after publish, before marking sent) in repeated automated runs | Claude Code | Done |
 | T12 | Device health and fleet view | `src/`, `scripts/`, `docker-compose.fleet.yml` | Several virtual devices show up with status; a dead one is detected | Claude Code | Done with a terminal table (no web view; that needs T8). One test run on amd64, not on the Mac |
-| T13 | Remote config and model update with rollback | `src/`, `dashboard/` | A bad update is rolled back automatically | | After T12 |
+| T13 | Remote config and model update with rollback | `src/`, `scripts/` | A bad update is rolled back automatically | Claude Code | Done for load failure, slow inference and death during the trial. One run on amd64; hang during the trial not handled |
 | T14 | Several cameras on one device | `src/` | Per-camera drop policy, measured with 1, 2, 4 and 8 streams | | After T9 |
 
 Order: T7, T8, T9, T11, then T12, T13, then T5, T14. T10 runs last on the finished system.

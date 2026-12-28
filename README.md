@@ -86,6 +86,29 @@ One run on an amd64 cloud container, not the Mac; times are from the start of th
 
 A device that only lost its uplink also shows as `down`: the receiver cannot tell that apart. A network cut and a restart of the receiver were not tested. The temperature sensor was not available in the container.
 
+## Remote updates
+
+A config (score threshold) and, optionally, a new model can be sent to one device:
+
+```bash
+./scripts/push_update.py edge-1 2 --threshold 0.5 --model new.onnx
+./scripts/update_test.py         # sends good and bad updates to three devices
+```
+
+The device restarts with the new version on trial and keeps it only after 100 frames with mean inference at most 200 ms. It goes back to the previous version if the model does not load, inference is too slow, or the program dies during the trial.
+
+One run on an amd64 cloud container, not the Mac ([raw result](results/update/20261228-123259-7bc2e73.json)):
+
+| Update sent | Outcome |
+|---|---|
+| Good model and config | Kept |
+| Random bytes as the model | Rolled back |
+| Half of a model file | Rolled back |
+| Too slow (imitated by a 1 ms limit on that device) | Rolled back |
+| Process killed during the trial | Rolled back |
+
+Limits: a model that loads and runs fast but detects badly is kept. A program that hangs during the trial is reported as `stalled` but not rolled back. The broker has no authentication, so anyone on that network can send a model: local test network only.
+
 ## Sample videos
 
 Put a clip at `media/sample.mp4` (git-ignored). Development uses `people-detection.mp4` and `one-by-one-person-detection.mp4` from [intel-iot-devkit/sample-videos](https://github.com/intel-iot-devkit/sample-videos), licensed CC BY 4.0.
